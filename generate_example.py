@@ -71,21 +71,17 @@ FONT_5X7: dict[str, tuple[str, ...]] = {
 
 
 def encode_png_rgb(width: int, height: int, rgb: bytes | bytearray) -> bytes:
-    """Encode a raw RGB24 buffer into a compact lossless PNG using Sub row filtering."""
+    """Encode a raw RGB24 buffer into a compact lossless PNG."""
     stride = width * 3
     raw = bytearray((stride + 1) * height)
     for y in range(height):
         src = y * stride
         dst = y * (stride + 1)
-        raw[dst] = 1  # PNG Sub filter (compresses smooth gradients and flat fills tightly)
-        row = rgb[src : src + stride]
-        raw[dst + 1 : dst + 4] = row[0:3]
-        for i in range(3, stride):
-            raw[dst + 1 + i] = (row[i] - row[i - 3]) & 0xFF
+        raw[dst] = 0
+        raw[dst + 1 : dst + 1 + stride] = rgb[src : src + stride]
 
     def chunk(tag: bytes, payload: bytes) -> bytes:
-        crc = zlib.crc32(tag)
-        crc = zlib.crc32(payload, crc) & 0xFFFFFFFF
+        crc = zlib.crc32(payload, zlib.crc32(tag)) & 0xFFFFFFFF
         return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
@@ -426,18 +422,18 @@ def build_example(out: Path, include_extra_scenes: bool = True) -> None:
             HEIGHT,
         )
 
-        # Scene 2: identical-check (separate identical pair + numbered moving marker for alignment verification)
+        # Scene 2: alignment-identical (separate identical pair + numbered moving marker across a cut)
         ident_dir = out / "alignment-identical"
         ident_dir.mkdir(parents=True, exist_ok=True)
         ident_timing = {
             "fps_num": FPS_NUM,
             "fps_den": FPS_DEN,
-            "description": "Identical pair with a numbered moving marker and scene cut for blind tie and alignment checks.",
+            "description": "Identical pair with a numbered moving marker and hard cut for blind tie and alignment checks.",
         }
         (ident_dir / "timing.json").write_text(json.dumps(ident_timing, indent=2) + "\n", encoding="utf-8", newline="\n")
-        short_frames = originals[:16]
-        write_sequence(ident_dir / "original", short_frames, WIDTH, HEIGHT)
-        write_sequence(ident_dir / "identical-copy@check", short_frames, WIDTH, HEIGHT)
+        ident_frames = render_pan_fence_frames(16)
+        write_sequence(ident_dir / "original", ident_frames, WIDTH, HEIGHT)
+        write_sequence(ident_dir / "identical-copy@check", ident_frames, WIDTH, HEIGHT)
 
 
 def main() -> int:

@@ -6,401 +6,2432 @@
 <title><!--TITLE--></title>
 <style>
   :root {
-    --bg: #121316;
-    --panel: #1a1c21;
+    --bg: #111214;
+    --panel: #181a1e;
     --surface: #23262d;
-    --line: #343844;
+    --surface-hover: #2c303a;
+    --line: #343843;
     --text: #eceef2;
-    --muted: #9ea5b4;
-    --accent: #f08a3e;
-    --accent-text: #121316;
+    --muted: #9da4b3;
+    --accent: #e8893c;
+    --accent-text: #111214;
+    --warn-bg: #2c2416;
+    --warn-line: #7a5b24;
+    --warn-text: #f3d28e;
+    --err-bg: #2d181a;
+    --err-line: #8f323a;
+    --err-text: #f6b4b9;
+    --ok-bg: #18291f;
+    --ok-line: #2d6a45;
+    --ok-text: #a5e6be;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font: 14px/1.42 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   }
-  main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
-  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .75rem; margin-bottom: .75rem; }
-  h1 { font-size: 1.25rem; margin: 0; }
-  .muted { color: var(--muted); font-size: .9rem; }
-  .stage-wrap {
-    position: relative;
-    background: #08090b;
+  main { max-width: 1280px; margin: 0 auto; padding: .75rem 1rem 2rem; }
+  header.topbar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: .5rem 1rem; margin-bottom: .55rem;
+  }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .trial-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+  .muted { color: var(--muted); }
+  .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .85rem; }
+
+  /* Workspace container (also the fullscreen target) */
+  #workspace {
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+  }
+  #workspace:fullscreen {
+    padding: .65rem .85rem;
+    height: 100vh;
+    width: 100vw;
+    overflow-y: auto;
+  }
+  #workspace:fullscreen .stage {
+    height: calc(100vh - 215px);
+    min-height: 300px;
+    max-height: none;
+  }
+
+  /* Banners */
+  .banners { display: flex; flex-direction: column; gap: .35rem; }
+  .banner {
+    padding: .42rem .7rem;
+    border-radius: 7px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    font-size: .87rem;
+    display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  }
+  .banner.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+  .banner.err { background: var(--err-bg); border-color: var(--err-line); color: var(--err-text); }
+  .banner.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
+
+  /* Picture-first neutral dark stage */
+  .stage {
+    position: relative;
+    width: 100%;
+    height: min(64vh, 620px);
+    min-height: 280px;
+    background: #090a0c;
+    border: 1px solid var(--line);
+    border-radius: 9px;
     overflow: hidden;
-    aspect-ratio: 16 / 9;
-    max-height: 68vh;
+    user-select: none;
+    touch-action: none;
+    cursor: grab;
+  }
+  .stage.dragging { cursor: grabbing; }
+  .stage.zoom-fit { cursor: default; }
+  .stage-layers {
+    position: absolute;
+    inset: 0;
+  }
+  .media-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .media-layer.visible { opacity: 1; }
+  .media-layer .media-el {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: center center;
+    display: block;
+    user-select: none;
+    -webkit-user-drag: none;
+    object-fit: contain;
+    background: #000;
+  }
+  .stage.pixelated .media-el {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .side-divider {
+    display: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(50% - 1px);
+    width: 2px;
+    background: var(--line);
+    z-index: 12;
+    pointer-events: none;
+  }
+  .stage.mode-side .side-divider { display: block; }
+
+  /* Draggable split-screen wipe handle */
+  .wipe-handle {
+    display: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 30px;
+    transform: translateX(-50%);
+    z-index: 15;
+    cursor: ew-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .stage.mode-wipe .wipe-handle { display: block; }
+  .wipe-handle::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, .92);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .75);
+  }
+  .wipe-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: rgba(17, 18, 20, .88);
+    border: 2px solid #fff;
+    color: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .6);
   }
-  .stage-wrap img, .stage-wrap video {
-    max-width: 100%;
-    max-height: 100%;
-    width: auto;
-    height: auto;
-    display: block;
-    user-select: none;
+  .wipe-handle:focus-visible .wipe-knob {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(232, 137, 60, .45);
   }
-  .badge {
+
+  /* Overlay badges */
+  .stage-badge {
     position: absolute;
     top: 10px;
-    left: 10px;
-    background: rgba(12, 13, 16, .82);
-    border: 1px solid var(--line);
+    z-index: 14;
+    background: rgba(13, 14, 17, .82);
+    border: 1px solid rgba(255, 255, 255, .18);
     padding: .2rem .55rem;
     border-radius: 6px;
     font-weight: 600;
-    font-size: .85rem;
+    font-size: .82rem;
+    pointer-events: none;
   }
+  #badgeLeft { left: 10px; }
+  #badgeRight { right: 10px; display: none; }
+  .stage.mode-wipe #badgeRight, .stage.mode-side #badgeRight { display: block; }
+  .stage.mode-side #badgeRight { left: calc(50% + 10px); right: auto; }
+  .stage-info-badge {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    z-index: 14;
+    background: rgba(13, 14, 17, .78);
+    border: 1px solid rgba(255, 255, 255, .14);
+    padding: .16rem .48rem;
+    border-radius: 5px;
+    color: var(--muted);
+    font-size: .78rem;
+    pointer-events: none;
+  }
+  .stage-overlay-msg {
+    position: absolute;
+    inset: 0;
+    z-index: 13;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(9, 10, 12, .72);
+    padding: 1rem;
+    text-align: center;
+    font-size: .95rem;
+    color: var(--text);
+  }
+  .stage-overlay-msg.show { display: flex; }
+
+  /* Compact control bars */
   .panel {
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: .85rem 1rem;
-    margin-top: .75rem;
+    border-radius: 9px;
+    padding: .62rem .8rem;
   }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .5rem 0; }
-  .row:first-child { margin-top: 0; }
-  .row:last-child { margin-bottom: 0; }
-  button {
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem .5rem;
+  }
+  .bar + .bar { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid #262932; }
+  .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 .15rem; }
+
+  button, select, input[type="text"] {
     font: inherit;
-    color: inherit;
+    color: var(--text);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: .45rem .85rem;
-    cursor: pointer;
+    border-radius: 6px;
+    padding: .34rem .62rem;
   }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-  button:disabled { opacity: .45; cursor: default; }
-  input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--accent); }
-  .versions button { min-width: 5.5rem; }
-  .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88rem; }
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: .5rem; }
-  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
+  button { cursor: pointer; }
+  button:hover:not(:disabled), select:hover:not(:disabled) { background: var(--surface-hover); }
+  button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 650;
+  }
+  button:disabled, select:disabled { opacity: .42; cursor: default; }
+  button.primary { background: #2c3547; border-color: #495978; }
+  button.primary:hover:not(:disabled) { background: #364156; }
+  button.small { padding: .24rem .48rem; font-size: .83rem; }
+
+  /* Timeline scrubber with loop indicator */
+  .scrub-wrap {
+    position: relative;
+    flex: 1 1 220px;
+    display: flex;
+    align-items: center;
+    height: 28px;
+  }
+  .loop-highlight {
+    position: absolute;
+    left: 0;
+    width: 0;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(232, 137, 60, .42);
+    border: 1px solid var(--accent);
+    pointer-events: none;
+    display: none;
+  }
+  .loop-highlight.active { display: block; }
+  #scrub {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+    position: relative;
+    z-index: 2;
+    background: transparent;
+  }
+
+  .versions-bar button { min-width: 3.1rem; }
+  .versions-bar button.orig-btn { min-width: 4.8rem; }
+
+  /* Scoring & observations */
+  .grid-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: .65rem;
+    margin-top: .55rem;
+  }
+  @media (max-width: 900px) {
+    .grid-two { grid-template-columns: 1fr; }
+  }
+  .note-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .note-row input[type="text"] { flex: 1 1 200px; }
+  .obs-list {
+    list-style: none; margin: .45rem 0 0; padding: 0;
+    display: flex; flex-direction: column; gap: .3rem;
+    max-height: 120px; overflow-y: auto;
+  }
+  .obs-list li {
+    display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+    background: #131519; border: 1px solid #282c36; border-radius: 6px; padding: .28rem .5rem;
+    font-size: .85rem;
+  }
+  .obs-jump {
+    background: transparent; border: none; padding: 0; color: var(--accent);
+    text-decoration: underline; cursor: pointer; font-size: .82rem;
+  }
+
+  /* Reveal & Results tables */
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: .45rem; font-size: .88rem; }
+  th, td { text-align: left; padding: .34rem .5rem; border-bottom: 1px solid #272b35; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  details { margin-top: .55rem; }
+  summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  kbd {
+    display: inline-block; padding: .05rem .34rem; border: 1px solid var(--line);
+    border-radius: 4px; background: #131519; font-family: ui-monospace, Consolas, monospace; font-size: .8rem;
+  }
+  .clipboard-fallback {
+    width: 100%; min-height: 90px; margin-top: .45rem;
+    background: #0d0e11; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: .45rem; font-family: ui-monospace, Consolas, monospace; font-size: .8rem;
+    display: none;
+  }
+  .clipboard-fallback.show { display: block; }
+  .pill {
+    display: inline-block; padding: .08rem .42rem; border-radius: 999px;
+    border: 1px solid var(--line); font-size: .78rem; color: var(--muted);
+  }
+  .pill.voted { border-color: var(--ok-line); color: var(--ok-text); background: var(--ok-bg); }
+  .pill.invalid { border-color: var(--err-line); color: var(--err-text); background: var(--err-bg); }
+  .pill.skip { border-color: var(--warn-line); color: var(--warn-text); background: var(--warn-bg); }
+  label.check { display: inline-flex; align-items: center; gap: .38rem; cursor: pointer; font-size: .88rem; }
 </style>
+
 <main>
-  <header>
-    <h1><!--TITLE--></h1>
-    <span id="trialTitle" class="muted"></span>
+  <header class="topbar">
+    <div>
+      <h1><!--TITLE--></h1>
+      <div id="trialSubtitle" class="muted"></div>
+    </div>
+    <div class="trial-nav">
+      <button id="prevTrialBtn" type="button" class="small" title="Previous trial">Prev trial</button>
+      <select id="trialSelect" aria-label="Select trial"></select>
+      <button id="nextTrialBtn" type="button" class="small" title="Next trial">Next trial</button>
+      <label class="check" title="Hide all encoder identities until you choose to reveal the session">
+        <input id="delayedRevealToggle" type="checkbox">
+        <span>Delayed reveal</span>
+      </label>
+      <button id="revealAllBtn" type="button" class="small primary" style="display:none;">Reveal all locked</button>
+    </div>
   </header>
 
-  <section class="stage-wrap" id="stage">
-    <div id="mediaSlot"></div>
-    <div class="badge" id="viewBadge">Original</div>
-  </section>
+  <div id="workspace">
+    <div id="banners" class="banners" aria-live="polite"></div>
 
-  <section class="panel">
-    <div class="row">
-      <button id="playBtn" type="button">Play</button>
-      <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Playhead">
-      <span id="readout" class="mono">0.000 s</span>
-      <span id="status" class="muted" role="status"></span>
-    </div>
-    <div class="row versions" id="versions"></div>
-    <div class="row">
-      <strong id="question"></strong>
-      <div class="row" id="answers"></div>
-      <button id="nextBtn" type="button">Skip</button>
-    </div>
-    <div id="reveal" class="muted" role="status"></div>
-  </section>
+    <section class="stage zoom-fit mode-single" id="stage" aria-label="Video comparison stage">
+      <div id="stageLayers" class="stage-layers"></div>
+      <div class="side-divider" aria-hidden="true"></div>
+      <div id="wipeHandle" class="wipe-handle" role="slider" tabindex="0"
+           aria-label="Split-screen wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+        <div class="wipe-knob" aria-hidden="true">&harr;</div>
+      </div>
+      <div id="badgeLeft" class="stage-badge">Original</div>
+      <div id="badgeRight" class="stage-badge">A</div>
+      <div id="zoomBadge" class="stage-info-badge mono">Fit</div>
+      <div id="stageOverlay" class="stage-overlay-msg" role="status"></div>
+    </section>
 
-  <section class="panel">
-    <div class="row">
-      <strong>Results</strong>
-      <button id="copyBtn" type="button">Copy TSV</button>
+    <section class="panel" aria-label="Playback and comparison controls">
+      <div class="bar">
+        <div class="group">
+          <button id="playBtn" type="button" title="Play or pause (Space)">Play</button>
+          <button id="stepBackBtn" type="button" class="small" title="Previous frame (Left arrow)">&minus;1f</button>
+          <button id="stepFwdBtn" type="button" class="small" title="Next frame (Right arrow)">+1f</button>
+        </div>
+        <div class="scrub-wrap">
+          <div id="loopHighlight" class="loop-highlight" aria-hidden="true"></div>
+          <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Playhead position">
+        </div>
+        <span id="readout" class="mono">0.000 s</span>
+        <div class="group">
+          <select id="speedSelect" aria-label="Playback speed" title="Playback speed">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+          </select>
+          <button id="loopInBtn" type="button" class="small" title="Set loop in point ([)">In</button>
+          <button id="loopOutBtn" type="button" class="small" title="Set loop out point (])">Out</button>
+          <button id="loopClearBtn" type="button" class="small" title="Clear loop range" disabled>Clear</button>
+          <button id="resetPlayBtn" type="button" class="small" title="Reset playhead to start (R)">Reset</button>
+          <button id="origAudioBtn" type="button" class="small" aria-pressed="false" title="Original audio only; candidates stay muted" style="display:none;">Orig audio: Off</button>
+        </div>
+      </div>
+
+      <div class="bar">
+        <div class="group versions-bar" id="versionButtons" role="group" aria-label="Switch version"></div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" aria-label="Comparison layout">
+          <button id="modeSingleBtn" type="button" class="small" aria-pressed="true" title="Full-frame instant switching">Full</button>
+          <button id="modeWipeBtn" type="button" class="small" aria-pressed="false" title="Draggable split-screen wipe (W)">Wipe</button>
+          <button id="modeSideBtn" type="button" class="small" aria-pressed="false" title="Synchronized side-by-side (S)">Side-by-side</button>
+        </div>
+        <div class="group" id="pairSelectors" style="display:none;">
+          <label class="muted" for="leftSelect">L:</label>
+          <select id="leftSelect" aria-label="Left comparison version"></select>
+          <label class="muted" for="rightSelect">R:</label>
+          <select id="rightSelect" aria-label="Right comparison version"></select>
+          <button id="swapPairBtn" type="button" class="small" title="Swap left and right versions (X)">Swap</button>
+        </div>
+        <span class="sep" aria-hidden="true"></span>
+        <div class="group" role="group" aria-label="Zoom and pixel inspection">
+          <button id="zoomFitBtn" type="button" class="small" aria-pressed="true">Fit</button>
+          <button id="zoom1Btn" type="button" class="small" aria-pressed="false">1:1</button>
+          <button id="zoom2Btn" type="button" class="small" aria-pressed="false">200%</button>
+          <button id="zoom4Btn" type="button" class="small" aria-pressed="false">400%</button>
+          <button id="zoom8Btn" type="button" class="small" aria-pressed="false">800%</button>
+          <button id="zoomResetBtn" type="button" class="small" title="Reset pan and zoom (0)">Reset view</button>
+          <button id="pixelBtn" type="button" class="small" aria-pressed="true" title="Nearest-neighbor pixels when magnified">Pixels</button>
+          <button id="fullscreenBtn" type="button" class="small" title="Toggle fullscreen (F)">Fullscreen</button>
+        </div>
+      </div>
+
+      <div class="bar">
+        <span id="statusText" class="muted" role="status">Paused · Sound off</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid-two">
+    <section class="panel" aria-label="Blind vote">
+      <div class="bar">
+        <strong id="questionText">Which looks closest to the original?</strong>
+        <span id="trialStatePill" class="pill">Pending</span>
+      </div>
+      <div class="bar" id="answerButtons" role="group" aria-label="Answer choices"></div>
+      <div id="revealBox" class="muted" style="margin-top:.5rem;" role="status"></div>
+      <div id="revealMetaBox" style="margin-top:.45rem; display:none;"></div>
+    </section>
+
+    <section class="panel" aria-label="Timestamped observations">
+      <div class="bar">
+        <strong>Observations</strong>
+        <span class="muted" style="font-size:.82rem;">Pinned to the current frame or time</span>
+      </div>
+      <div class="note-row" style="margin-top:.45rem;">
+        <input id="noteInput" type="text" placeholder="Note visible defect (blur, banding, block edges)..." aria-label="Observation note">
+        <button id="addNoteBtn" type="button" class="small">Pin note</button>
+      </div>
+      <ul id="obsList" class="obs-list"></ul>
+    </section>
+  </div>
+
+  <section class="panel" style="margin-top:.65rem;" aria-label="Session results and export">
+    <div class="bar" style="justify-content:space-between;">
+      <div class="group">
+        <strong>Session results</strong>
+        <span id="summaryCounts" class="muted"></span>
+      </div>
+      <div class="group">
+        <button id="copyTsvBtn" type="button" class="small">Copy TSV</button>
+        <button id="downloadJsonBtn" type="button" class="small">Download JSON</button>
+      </div>
     </div>
-    <table>
-      <thead><tr id="sumHead"></tr></thead>
-      <tbody id="sumBody"></tbody>
-    </table>
+    <textarea id="clipboardFallback" class="clipboard-fallback" readonly aria-label="Copyable TSV output"></textarea>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead><tr id="summaryHead"></tr></thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+    <details>
+      <summary>Controls, blinding note &amp; session detail</summary>
+      <p class="muted" style="margin:.45rem 0;">
+        Keys: <kbd>Space</kbd> play/pause · <kbd>1</kbd> Original · <kbd>2</kbd>–<kbd>9</kbd> A–H ·
+        <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> cycle all versions · <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> step frame ·
+        <kbd>W</kbd> wipe · <kbd>S</kbd> side-by-side · <kbd>X</kbd> swap L/R · <kbd>[</kbd>/<kbd>]</kbd> loop in/out ·
+        <kbd>0</kbd> reset view · <kbd>F</kbd> fullscreen.
+      </p>
+      <p class="muted" style="margin:.45rem 0;">
+        Blinding: candidates are shuffled independently for each trial and encoder names, paths, file sizes, and codec metadata stay hidden until reveal.
+        This page runs completely offline from local files; anyone inspecting the distributed folder or page source on disk can discover the mapping.
+        Results are held only in memory until you copy TSV or download JSON.
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Scene / Setting</th>
+              <th>Status</th>
+              <th>Choice</th>
+              <th>Mapping</th>
+              <th>Position</th>
+              <th>Mode</th>
+              <th>Warnings</th>
+            </tr>
+          </thead>
+          <tbody id="detailBody"></tbody>
+        </table>
+      </div>
+    </details>
   </section>
 </main>
+
 <script>
-const DATA = /*DATA*/;
-const TRIALS = DATA.trials;
-const $ = id => document.getElementById(id);
-const letter = i => String.fromCharCode(65 + i);
+(() => {
+  "use strict";
 
-function shuffled(items) {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+  const DATA = /*DATA*/;
+  const TRIALS = DATA.trials || [];
+  const $ = id => document.getElementById(id);
+
+  function candidateLetter(index) {
+    let n = index;
+    let out = "";
+    do {
+      out = String.fromCharCode(65 + (n % 26)) + out;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return out;
   }
-  return arr;
-}
 
-const state = {
-  index: 0,
-  order: [],
-  activeView: 0,
-  playing: false,
-  frameIdx: 0,
-  rafId: null,
-  lastTick: 0,
-  frameAcc: 0,
-  cache: new Map(),
-  videos: [],
-  results: [],
-};
-
-function currentTrial() {
-  return TRIALS[state.index];
-}
-
-function versionLabel(idx) {
-  return idx === 0 ? "Original" : letter(idx - 1);
-}
-
-function stopPlayback() {
-  state.playing = false;
-  if (state.rafId) {
-    cancelAnimationFrame(state.rafId);
-    state.rafId = null;
+  function randomInt(maxExclusive) {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+      let val;
+      do {
+        window.crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return val % maxExclusive;
+    }
+    return Math.floor(Math.random() * maxExclusive);
   }
-  state.videos.forEach(v => v.pause());
-  $("playBtn").textContent = "Play";
-}
 
-async function loadFrameImage(url) {
-  if (state.cache.has(url)) return state.cache.get(url);
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  state.cache.set(url, img);
-  return img;
-}
-
-async function renderFrame(frameIdx) {
-  const trial = currentTrial();
-  state.frameIdx = Math.max(0, Math.min(trial.frames.length - 1, frameIdx));
-  const versionObj = state.activeView === 0 ? trial.original : state.order[state.activeView - 1];
-  const url = `${versionObj.dir}/${trial.frames[state.frameIdx]}`;
-  const img = await loadFrameImage(url);
-  const slot = $("mediaSlot");
-  const shown = slot.firstElementChild;
-  if (shown && shown.tagName === "IMG") {
-    shown.src = img.src;
-  } else {
-    const el = document.createElement("img");
-    el.alt = versionLabel(state.activeView);
-    el.src = img.src;
-    slot.replaceChildren(el);
+  function shuffled(list) {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
   }
-  $("scrub").value = String(state.frameIdx);
-  const fps = trial.fps_num / trial.fps_den;
-  const seconds = state.frameIdx / fps;
-  $("readout").textContent = `${seconds.toFixed(3)} s · frame ${trial.indices[state.frameIdx]}`;
-}
 
-function frameLoop(now) {
-  if (!state.playing) return;
-  const trial = currentTrial();
-  const intervalMs = (1000 * trial.fps_den) / trial.fps_num;
-  if (!state.lastTick) state.lastTick = now;
-  state.frameAcc += now - state.lastTick;
-  state.lastTick = now;
-  if (state.frameAcc >= intervalMs) {
-    const steps = Math.floor(state.frameAcc / intervalMs);
-    state.frameAcc -= steps * intervalMs;
-    const next = (state.frameIdx + steps) % trial.frames.length;
-    renderFrame(next).catch(err => {
-      stopPlayback();
-      $("status").textContent = err.message;
+  function el(tag, text = "", attrs = {}) {
+    const node = document.createElement(tag);
+    if (text !== "") node.textContent = text;
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+    }
+    return node;
+  }
+
+  // Per-trial persistent session state (stable shuffle across playback, seeks, layouts, revisits)
+  const trialStates = TRIALS.map((trial, idx) => {
+    const order = shuffled(trial.candidates);
+    const letterMap = {};
+    order.forEach((cand, i) => {
+      letterMap[candidateLetter(i)] = cand.encoder;
     });
-  }
-  state.rafId = requestAnimationFrame(frameLoop);
-}
-
-function updateVideoVisibility() {
-  state.videos.forEach((v, i) => {
-    v.style.display = i === state.activeView ? "block" : "none";
+    return {
+      trialOrder: idx + 1,
+      order,
+      letterMap,
+      status: "pending", // pending | voted | tie | skip | invalid
+      locked: false,
+      revealed: false,
+      choiceLabel: "",
+      choiceEncoder: "",
+      choicePosition: null,
+      choiceMode: "single",
+      observations: [],
+      preflightWarnings: (trial.warnings || []).map(w => ({ ...w })),
+      runtimeWarnings: [],
+      invalidReason: "",
+      failedVersions: new Set(),
+      activeView: 0,
+      leftView: 0,
+      rightView: order.length > 0 ? 1 : 0,
+      frameIdx: 0,
+      targetFrameIdx: 0,
+      mediaTime: 0,
+      targetTime: 0,
+      loopIn: null,
+      loopOut: null,
+    };
   });
-}
 
-function selectView(idx) {
-  state.activeView = idx;
-  $("viewBadge").textContent = versionLabel(idx);
-  [...$("versions").children].forEach((btn, i) => btn.setAttribute("aria-pressed", String(i === idx)));
-  const trial = currentTrial();
-  if (trial.mode === "frames") {
-    renderFrame(state.frameIdx).catch(err => { $("status").textContent = err.message; });
-  } else {
-    updateVideoVisibility();
+  const MAX_CACHE_IMAGES = 120;
+  const app = {
+    currentIdx: 0,
+    delayedReveal: false,
+    sessionRevealed: false,
+    unsaved: false,
+    compareMode: "single", // single | wipe | side
+    wipePct: 50,
+    zoomMode: "fit", // fit | manual
+    zoomFactor: 1,
+    panX: 0,
+    panY: 0,
+    pixelated: true,
+    speed: 1,
+    origAudioOn: false,
+    playing: false,
+    renderToken: 0,
+    rafId: null,
+    lastTick: 0,
+    frameAcc: 0,
+    frameRendering: false,
+    // Active trial media structures (released when leaving trial)
+    frameCache: new Map(), // key -> { img, lastUsed }
+    frameSlots: [], // <img> elements per version
+    videos: [], // <video> elements per version
+    videoReady: [],
+    videoTiming: [], // latest rVFC { mediaTime, now }
+    rvfcSupported: "requestVideoFrameCallback" in HTMLVideoElement.prototype,
+    rvfcHandles: [],
+    seeking: false,
+    seekPromise: Promise.resolve(),
+    stalledPause: false,
+    resyncCount: 0,
+    lastResyncAt: 0,
+    trialReady: false,
+    refWidth: 480,
+    refHeight: 270,
+    duration: 0,
+    fpsNum: 24,
+    fpsDen: 1,
+    fpsKnown: true,
+  };
+
+  function curTrial() { return TRIALS[app.currentIdx]; }
+  function curState() { return trialStates[app.currentIdx]; }
+
+  function versionLabel(vIdx, st = curState()) {
+    if (vIdx === 0) return "Original";
+    return candidateLetter(vIdx - 1);
   }
-}
 
-function togglePlay() {
-  const trial = currentTrial();
-  if (state.playing) {
+  function versionCount(st = curState()) {
+    return 1 + st.order.length;
+  }
+
+  function nominalFps() {
+    return app.fpsNum / app.fpsDen;
+  }
+
+  function frameIntervalSec() {
+    return app.fpsDen / app.fpsNum;
+  }
+
+  function addRuntimeWarning(code, severity, message, st = curState()) {
+    if (st.runtimeWarnings.some(w => w.code === code && w.message === message)) return;
+    st.runtimeWarnings.push({ code, severity, message });
+    renderBanners();
+    renderDetailTable();
+  }
+
+  function allWarnings(st) {
+    return [...st.preflightWarnings, ...st.runtimeWarnings];
+  }
+
+  function currentPosition() {
+    const trial = curTrial();
+    const st = curState();
+    if (trial.mode === "frames") {
+      const idx = Math.max(0, Math.min(trial.frames.length - 1, st.frameIdx));
+      const frameIndex = trial.indices[idx];
+      const timeS = Number((idx / nominalFps()).toFixed(6));
+      return { time_s: timeS, frame_index: frameIndex, frame_exact: true };
+    }
+    const v = getReferenceVideo();
+    const t = v && Number.isFinite(v.currentTime) ? v.currentTime : st.mediaTime;
+    const approxFrame = app.fpsKnown ? Math.round(t * nominalFps()) : null;
+    return { time_s: Number(t.toFixed(6)), frame_index: approxFrame, frame_exact: false };
+  }
+
+  function getReferenceVideo() {
+    const st = curState();
+    if (app.videos[0] && !st.failedVersions.has(0)) return app.videos[0];
+    for (let i = 0; i < app.videos.length; i++) {
+      if (app.videos[i] && !st.failedVersions.has(i)) return app.videos[i];
+    }
+    return app.videos[0] || null;
+  }
+
+  function markTrialInvalid(reason, st = curState()) {
     stopPlayback();
-    return;
+    st.invalidReason = st.invalidReason || reason;
+    if (!st.locked) {
+      st.status = "invalid";
+      st.choiceLabel = "Invalid";
+      st.choiceEncoder = "";
+    }
+    addRuntimeWarning("trial_unscorable", "error", reason, st);
+    renderScoring();
+    renderTrialNav();
+    renderSummary();
+    renderDetailTable();
   }
-  state.playing = true;
-  $("playBtn").textContent = "Pause";
-  if (trial.mode === "frames") {
-    state.lastTick = 0;
-    state.frameAcc = 0;
-    state.rafId = requestAnimationFrame(frameLoop);
-  } else {
-    const t = state.videos[0] ? state.videos[0].currentTime : 0;
-    state.videos.forEach(v => { v.currentTime = t; v.play().catch(() => {}); });
-  }
-}
 
-function renderSummary() {
-  const encoders = [...new Set(TRIALS.flatMap(t => t.candidates.map(c => c.encoder)))];
-  const cols = [...encoders, "No difference", "Skip"];
-  $("sumHead").replaceChildren(
-    Object.assign(document.createElement("th"), { textContent: "Scene / Setting" }),
-    ...cols.map(c => Object.assign(document.createElement("th"), { textContent: c }))
-  );
-  $("sumBody").replaceChildren(...state.results.map(r => {
-    const tr = document.createElement("tr");
-    const label = [r.scene, r.setting].filter(Boolean).join(" · ");
-    tr.append(Object.assign(document.createElement("td"), { textContent: label }));
-    cols.forEach(col => {
-      const hit = (col === "No difference" && r.choice === "tie")
-        || (col === "Skip" && r.choice === "skip")
-        || (r.choice === col);
-      tr.append(Object.assign(document.createElement("td"), { textContent: hit ? "1" : "" }));
+  // ---------------------------------------------------------------------------
+  // Stage Geometry, Pan, Zoom & Layouts
+  // ---------------------------------------------------------------------------
+
+  function effectiveScale(paneW, paneH) {
+    const fit = Math.min(paneW / Math.max(1, app.refWidth), paneH / Math.max(1, app.refHeight));
+    return app.zoomMode === "fit" ? fit : app.zoomFactor;
+  }
+
+  function updateStageLayout() {
+    const stage = $("stage");
+    const st = curState();
+    stage.classList.remove("mode-single", "mode-wipe", "mode-side", "zoom-fit");
+    stage.classList.add(`mode-${app.compareMode}`);
+    if (app.zoomMode === "fit") stage.classList.add("zoom-fit");
+
+    const rect = stage.getBoundingClientRect();
+    const stageW = Math.max(1, rect.width);
+    const stageH = Math.max(1, rect.height);
+    const paneW = app.compareMode === "side" ? Math.max(1, (stageW - 2) / 2) : stageW;
+    const paneH = stageH;
+    const scale = effectiveScale(paneW, paneH);
+
+    // Clamp pan so image never leaves the viewport completely
+    const maxPanX = app.refWidth * 0.5;
+    const maxPanY = app.refHeight * 0.5;
+    app.panX = Math.max(-maxPanX, Math.min(maxPanX, app.panX));
+    app.panY = Math.max(-maxPanY, Math.min(maxPanY, app.panY));
+
+    const showPixels = app.pixelated && scale > 1.05;
+    stage.classList.toggle("pixelated", showPixels);
+    $("pixelBtn").setAttribute("aria-pressed", String(app.pixelated));
+
+    const layers = $("stageLayers").children;
+    const tx = app.zoomMode === "fit" ? 0 : app.panX * scale;
+    const ty = app.zoomMode === "fit" ? 0 : app.panY * scale;
+    const transform = `translate(-50%, -50%) translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(5)})`;
+
+    for (let i = 0; i < layers.length; i++) {
+      const layer = layers[i];
+      const media = layer.firstElementChild;
+      if (media) {
+        media.style.width = `${app.refWidth}px`;
+        media.style.height = `${app.refHeight}px`;
+        media.style.transform = transform;
+      }
+      layer.classList.remove("visible");
+      layer.style.left = "0";
+      layer.style.width = "100%";
+      layer.style.clipPath = "none";
+      layer.style.zIndex = "0";
+    }
+
+    if (app.compareMode === "single") {
+      const active = layers[st.activeView];
+      if (active) {
+        active.classList.add("visible");
+        active.style.zIndex = "2";
+      }
+      $("badgeLeft").textContent = versionLabel(st.activeView) + (st.failedVersions.has(st.activeView) ? " (unavailable)" : "");
+    } else if (app.compareMode === "wipe") {
+      const leftLayer = layers[st.leftView];
+      const rightLayer = layers[st.rightView];
+      if (leftLayer) {
+        leftLayer.classList.add("visible");
+        leftLayer.style.zIndex = "2";
+        if (st.leftView !== st.rightView) {
+          leftLayer.style.clipPath = `inset(0 ${(100 - app.wipePct).toFixed(3)}% 0 0)`;
+        }
+      }
+      if (rightLayer && st.rightView !== st.leftView) {
+        rightLayer.classList.add("visible");
+        rightLayer.style.zIndex = "3";
+        rightLayer.style.clipPath = `inset(0 0 0 ${app.wipePct.toFixed(3)}%)`;
+      }
+      $("wipeHandle").style.left = `${app.wipePct}%`;
+      $("wipeHandle").setAttribute("aria-valuenow", String(Math.round(app.wipePct)));
+      $("badgeLeft").textContent = `L: ${versionLabel(st.leftView)}` + (st.failedVersions.has(st.leftView) ? " (unavailable)" : "");
+      $("badgeRight").textContent = `R: ${versionLabel(st.rightView)}` + (st.failedVersions.has(st.rightView) ? " (unavailable)" : "");
+    } else {
+      const leftLayer = layers[st.leftView];
+      const rightLayer = layers[st.rightView];
+      if (leftLayer) {
+        leftLayer.classList.add("visible");
+        leftLayer.style.left = "0";
+        leftLayer.style.width = "calc(50% - 1px)";
+        leftLayer.style.zIndex = "2";
+      }
+      if (rightLayer && st.rightView !== st.leftView) {
+        rightLayer.classList.add("visible");
+        rightLayer.style.left = "calc(50% + 1px)";
+        rightLayer.style.width = "calc(50% - 1px)";
+        rightLayer.style.zIndex = "2";
+      }
+      $("badgeLeft").textContent = `L: ${versionLabel(st.leftView)}` + (st.failedVersions.has(st.leftView) ? " (unavailable)" : "");
+      $("badgeRight").textContent = `R: ${versionLabel(st.rightView)}` + (st.failedVersions.has(st.rightView) ? " (unavailable)" : "");
+    }
+
+    const pct = Math.round(scale * 100);
+    $("zoomBadge").textContent = app.zoomMode === "fit"
+      ? `Fit (${pct}%) · ${app.refWidth}x${app.refHeight}`
+      : `${pct}% · ${app.refWidth}x${app.refHeight}`;
+
+    updateZoomButtons();
+    updateAudioRouting();
+  }
+
+  function updateZoomButtons() {
+    $("zoomFitBtn").setAttribute("aria-pressed", String(app.zoomMode === "fit"));
+    $("zoom1Btn").setAttribute("aria-pressed", String(app.zoomMode === "manual" && Math.abs(app.zoomFactor - 1) < 0.01));
+    $("zoom2Btn").setAttribute("aria-pressed", String(app.zoomMode === "manual" && Math.abs(app.zoomFactor - 2) < 0.01));
+    $("zoom4Btn").setAttribute("aria-pressed", String(app.zoomMode === "manual" && Math.abs(app.zoomFactor - 4) < 0.01));
+    $("zoom8Btn").setAttribute("aria-pressed", String(app.zoomMode === "manual" && Math.abs(app.zoomFactor - 8) < 0.01));
+  }
+
+  function setZoom(mode, factor = 1) {
+    app.zoomMode = mode;
+    if (mode === "fit") {
+      app.panX = 0;
+      app.panY = 0;
+    } else {
+      app.zoomFactor = Math.max(0.25, Math.min(16, factor));
+    }
+    updateStageLayout();
+  }
+
+  function setCompareMode(mode) {
+    const st = curState();
+    app.compareMode = mode;
+    if (mode !== "single" && st.leftView === st.rightView && versionCount(st) > 1) {
+      st.rightView = st.leftView === 0 ? 1 : 0;
+    }
+    $("modeSingleBtn").setAttribute("aria-pressed", String(mode === "single"));
+    $("modeWipeBtn").setAttribute("aria-pressed", String(mode === "wipe"));
+    $("modeSideBtn").setAttribute("aria-pressed", String(mode === "side"));
+    $("pairSelectors").style.display = mode === "single" ? "none" : "inline-flex";
+    syncPairSelectors();
+    updateStageLayout();
+    if (curTrial().mode === "frames") {
+      renderExactFrame(st.targetFrameIdx).catch(() => {});
+    }
+  }
+
+  function syncPairSelectors() {
+    const st = curState();
+    $("leftSelect").value = String(st.leftView);
+    $("rightSelect").value = String(st.rightView);
+    const buttons = $("versionButtons").children;
+    const highlightIdx = app.compareMode === "single" ? st.activeView : st.rightView;
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute("aria-pressed", String(i === highlightIdx));
+    }
+  }
+
+  function selectVersion(vIdx) {
+    const st = curState();
+    if (vIdx < 0 || vIdx >= versionCount(st)) return;
+    if (app.compareMode === "single") {
+      st.activeView = vIdx;
+    } else {
+      if (vIdx === st.leftView && versionCount(st) > 1) {
+        st.leftView = st.rightView;
+      }
+      st.rightView = vIdx;
+    }
+    syncPairSelectors();
+    if (curTrial().mode === "frames") {
+      renderExactFrame(st.targetFrameIdx).catch(() => {});
+    } else if (app.seeking) {
+      app.seekPromise.then(() => updateStageLayout());
+    } else {
+      updateStageLayout();
+    }
+  }
+
+  function updateAudioRouting() {
+    // Candidates ALWAYS remain muted throughout the session.
+    const st = curState();
+    app.videos.forEach((v, i) => {
+      if (i !== 0) {
+        v.muted = true;
+        v.volume = 0;
+      } else {
+        const origVisible = app.compareMode === "single"
+          ? st.activeView === 0
+          : (st.leftView === 0 || st.rightView === 0);
+        v.muted = !(app.origAudioOn && origVisible);
+        v.volume = app.origAudioOn && origVisible ? 1 : 0;
+      }
     });
-    return tr;
-  }));
-}
+  }
 
-function recordVote(choice) {
-  const trial = currentTrial();
-  state.results.push({
-    scene: trial.scene,
-    setting: trial.setting,
-    choice,
-    mapping: Object.fromEntries(state.order.map((c, i) => [letter(i), c.encoder])),
-  });
-  [...$("answers").children].forEach(b => { b.disabled = true; });
-  $("reveal").textContent = state.order.map((c, i) => `${letter(i)} = ${c.encoder}`).join(" · ");
-  $("nextBtn").textContent = state.index + 1 < TRIALS.length ? "Next" : "Done";
-  $("nextBtn").disabled = state.index + 1 >= TRIALS.length;
-  renderSummary();
-}
+  // ---------------------------------------------------------------------------
+  // Loop Range & Readout Helpers
+  // ---------------------------------------------------------------------------
 
-async function beginTrial(idx) {
-  stopPlayback();
-  state.index = idx;
-  state.cache.clear();
-  state.videos = [];
-  const trial = currentTrial();
-  state.order = shuffled(trial.candidates);
-  state.activeView = 0;
-  state.frameIdx = 0;
+  function updateLoopUI() {
+    const trial = curTrial();
+    const st = curState();
+    const hasLoop = st.loopIn !== null || st.loopOut !== null;
+    $("loopClearBtn").disabled = !hasLoop;
+    $("loopInBtn").textContent = st.loopIn === null
+      ? "In"
+      : (trial.mode === "frames" ? `In: F${trial.indices[st.loopIn]}` : `In: ${st.loopIn.toFixed(2)}s`);
+    $("loopOutBtn").textContent = st.loopOut === null
+      ? "Out"
+      : (trial.mode === "frames" ? `Out: F${trial.indices[st.loopOut]}` : `Out: ${st.loopOut.toFixed(2)}s`);
+    const hl = $("loopHighlight");
+    if (!hasLoop) {
+      hl.classList.remove("active");
+      return;
+    }
+    const maxVal = trial.mode === "frames" ? Math.max(1, trial.frames.length - 1) : Math.max(0.001, app.duration || 1);
+    const lo = Math.max(0, st.loopIn ?? 0);
+    const hi = Math.min(maxVal, st.loopOut ?? maxVal);
+    const leftPct = (lo / maxVal) * 100;
+    const widthPct = Math.max(0.5, ((hi - lo) / maxVal) * 100);
+    hl.style.left = `${leftPct.toFixed(2)}%`;
+    hl.style.width = `${widthPct.toFixed(2)}%`;
+    hl.classList.add("active");
+  }
 
-  $("trialTitle").textContent = `${idx + 1} of ${TRIALS.length}: ${[trial.scene, trial.setting].filter(Boolean).join(" · ")}`;
-  $("status").textContent = "";
-  $("reveal").textContent = "";
-  $("nextBtn").textContent = "Skip";
-  $("nextBtn").disabled = false;
+  function updateReadout() {
+    const trial = curTrial();
+    const st = curState();
+    const pos = currentPosition();
+    if (trial.mode === "frames") {
+      const total = trial.frames.length;
+      const lastIndex = trial.indices[total - 1];
+      $("readout").textContent = `${pos.time_s.toFixed(3)} s · frame ${pos.frame_index}/${lastIndex} (exact)`;
+      $("scrub").value = String(st.frameIdx);
+    } else {
+      const framePart = pos.frame_index !== null ? ` · ~frame ${pos.frame_index} (approx.)` : " · time (approx.)";
+      const durPart = app.duration > 0 ? ` / ${app.duration.toFixed(3)} s` : "";
+      $("readout").textContent = `${pos.time_s.toFixed(3)} s${durPart}${framePart}`;
+      $("scrub").value = String(pos.time_s);
+    }
+  }
 
-  const vbtns = [
-    Object.assign(document.createElement("button"), { type: "button", textContent: "Original" }),
-    ...state.order.map((_, i) => Object.assign(document.createElement("button"), { type: "button", textContent: letter(i) })),
-  ];
-  vbtns.forEach((b, i) => { b.onclick = () => selectView(i); });
-  $("versions").replaceChildren(...vbtns);
+  // ---------------------------------------------------------------------------
+  // Engine A: Exact PNG Frame Sequence Playback & Rolling Cache
+  // ---------------------------------------------------------------------------
 
-  const single = state.order.length === 1;
-  $("question").textContent = single ? "Is a difference visible?" : "Which looks closest to the original?";
-  const abtns = [];
-  state.order.forEach((cand, i) => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: single ? "Yes" : letter(i) });
-    b.onclick = () => { b.setAttribute("aria-pressed", "true"); recordVote(cand.encoder); };
-    abtns.push(b);
-  });
-  const tieBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "No visible difference" });
-  tieBtn.onclick = () => { tieBtn.setAttribute("aria-pressed", "true"); recordVote("tie"); };
-  abtns.push(tieBtn);
-  $("answers").replaceChildren(...abtns);
+  function frameUrl(vIdx, frameIdx, trial = curTrial(), st = curState()) {
+    const dir = vIdx === 0 ? trial.original.dir : st.order[vIdx - 1].dir;
+    return `${dir}/${trial.frames[frameIdx]}`;
+  }
 
-  if (trial.mode === "frames") {
-    $("scrub").min = "0";
-    $("scrub").max = String(Math.max(0, trial.frames.length - 1));
-    $("scrub").step = "1";
-    $("scrub").value = "0";
-    selectView(0);
-  } else {
-    const sources = [trial.original.src, ...state.order.map(c => c.src)];
-    const videos = sources.map(src => {
+  function evictFrameCache() {
+    if (app.frameCache.size <= MAX_CACHE_IMAGES) return;
+    const entries = [...app.frameCache.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+    const toRemove = app.frameCache.size - Math.floor(MAX_CACHE_IMAGES * 0.75);
+    for (let i = 0; i < toRemove && i < entries.length; i++) {
+      app.frameCache.delete(entries[i][0]);
+    }
+  }
+
+  async function loadFrameImage(vIdx, frameIdx) {
+    const url = frameUrl(vIdx, frameIdx);
+    const cached = app.frameCache.get(url);
+    if (cached) {
+      cached.lastUsed = performance.now();
+      return cached.img;
+    }
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    try {
+      await img.decode();
+    } catch {
+      throw new Error(`Frame ${curTrial().indices[frameIdx]} failed to load for ${versionLabel(vIdx)}`);
+    }
+    app.frameCache.set(url, { img, lastUsed: performance.now() });
+    evictFrameCache();
+    return img;
+  }
+
+  function visibleVersionIndices() {
+    const st = curState();
+    if (app.compareMode === "single") return [st.activeView];
+    return st.leftView === st.rightView ? [st.leftView] : [st.leftView, st.rightView];
+  }
+
+  function prefetchExactWindow(centerIdx) {
+    const trial = curTrial();
+    const st = curState();
+    const total = trial.frames.length;
+    // Prefetch all versions at current frame for instant switching
+    for (let v = 0; v < versionCount(st); v++) {
+      if (!st.failedVersions.has(v)) {
+        loadFrameImage(v, centerIdx).catch(() => {});
+      }
+    }
+    // Prefetch rolling window ahead for visible views
+    const visible = visibleVersionIndices();
+    for (let step = 1; step <= 6; step++) {
+      const idx = (centerIdx + step) % total;
+      for (const v of visible) {
+        if (!st.failedVersions.has(v)) {
+          loadFrameImage(v, idx).catch(() => {});
+        }
+      }
+    }
+  }
+
+  async function renderExactFrame(targetIdx) {
+    const trialIdx = app.currentIdx;
+    const trial = curTrial();
+    const st = curState();
+    const clamped = Math.max(0, Math.min(trial.frames.length - 1, targetIdx));
+    st.targetFrameIdx = clamped;
+    const token = ++app.renderToken;
+    const needed = visibleVersionIndices();
+
+    // Load and decode every needed image BEFORE updating any view so all views show the exact same index.
+    const results = await Promise.all(
+      needed.map(async vIdx => {
+        try {
+          const img = await loadFrameImage(vIdx, clamped);
+          return { vIdx, img, error: null };
+        } catch (err) {
+          return { vIdx, img: null, error: err };
+        }
+      })
+    );
+    if (app.currentIdx !== trialIdx) return;
+
+    let anyError = null;
+    for (const r of results) {
+      if (r.error) {
+        st.failedVersions.add(r.vIdx);
+        anyError = r.error;
+      }
+    }
+    if (anyError) {
+      markTrialInvalid(`${anyError.message}. Trial marked unscorable.`, st);
+    }
+    if (token !== app.renderToken) return;
+
+    for (const r of results) {
+      if (!r.error && app.frameSlots[r.vIdx]) {
+        app.frameSlots[r.vIdx].src = r.img.src;
+      }
+    }
+
+    st.frameIdx = clamped;
+    updateStageLayout();
+    updateReadout();
+
+    if (!anyError) {
+      prefetchExactWindow(clamped);
+    }
+  }
+
+  function exactPlaybackTick(now) {
+    if (!app.playing) return;
+    const trial = curTrial();
+    const st = curState();
+    if (!app.lastTick) app.lastTick = now;
+    const dt = now - app.lastTick;
+    app.lastTick = now;
+    const intervalMs = (1000 * app.fpsDen) / (app.fpsNum * app.speed);
+    app.frameAcc += dt;
+
+    if (app.frameAcc >= intervalMs && !app.frameRendering) {
+      const steps = Math.max(1, Math.floor(app.frameAcc / intervalMs));
+      app.frameAcc -= steps * intervalMs;
+      const lo = st.loopIn !== null ? st.loopIn : 0;
+      const hi = st.loopOut !== null ? st.loopOut : trial.frames.length - 1;
+      const span = Math.max(1, hi - lo + 1);
+      let nextIdx = st.frameIdx + steps;
+      if (nextIdx > hi || nextIdx < lo) {
+        nextIdx = lo + (((nextIdx - lo) % span) + span) % span;
+      }
+      app.frameRendering = true;
+      renderExactFrame(nextIdx)
+        .catch(() => {})
+        .finally(() => { app.frameRendering = false; });
+    }
+    app.rafId = requestAnimationFrame(exactPlaybackTick);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Engine B: Direct Video Playback, Seek Barrier, Stall Pause & Drift Resync
+  // ---------------------------------------------------------------------------
+
+  function waitVideoEvent(video, eventName, timeoutMs = 4500) {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = ok => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        video.removeEventListener(eventName, onOk);
+        video.removeEventListener("error", onErr);
+        resolve(ok);
+      };
+      const onOk = () => finish(true);
+      const onErr = () => finish(false);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      video.addEventListener(eventName, onOk, { once: true });
+      video.addEventListener("error", onErr, { once: true });
+    });
+  }
+
+  function validVideos() {
+    const st = curState();
+    return app.videos.filter((v, i) => v && !st.failedVersions.has(i));
+  }
+
+  async function seekAllVideos(targetTime, resumeAfter = false) {
+    const st = curState();
+    const list = validVideos();
+    if (!list.length) return;
+    const clamped = Math.max(0, app.duration > 0 ? Math.min(app.duration, targetTime) : targetTime);
+    st.targetTime = clamped;
+    const wasPlaying = app.playing;
+    if (wasPlaying && !resumeAfter) stopPlayback();
+    app.seeking = true;
+    $("statusText").textContent = "Seeking all streams (approximate)...";
+
+    const work = Promise.all(
+      list.map(async v => {
+        v.pause();
+        const delta = Math.abs(v.currentTime - clamped);
+        if (delta > 0.0005) {
+          const seeked = waitVideoEvent(v, "seeked", 4000);
+          v.currentTime = clamped;
+          await seeked;
+        }
+        if (v.readyState < 2) {
+          await waitVideoEvent(v, "loadeddata", 4000);
+        }
+      })
+    );
+    app.seekPromise = work;
+    await work;
+    app.seeking = false;
+    st.mediaTime = clamped;
+    updateStageLayout();
+    updateReadout();
+
+    if (resumeAfter && app.playing) {
+      await startValidVideos();
+    } else if (!app.playing) {
+      $("statusText").textContent = "Paused · Sound off" + (app.origAudioOn ? " (Orig audio on)" : "");
+    }
+  }
+
+  async function startValidVideos() {
+    const list = validVideos();
+    if (!list.length) return;
+    list.forEach(v => { v.playbackRate = app.speed; });
+    updateAudioRouting();
+    const results = await Promise.all(
+      list.map(v => v.play().then(() => true).catch(() => false))
+    );
+    if (results.some(ok => !ok)) {
+      stopPlayback();
+      $("statusText").textContent = "Playback blocked or failed on one stream; paused.";
+    }
+  }
+
+  function attachVideoFrameCallback(video, vIdx) {
+    if (!app.rvfcSupported) return;
+    const onFrame = (now, metadata) => {
+      if (app.videos[vIdx] !== video) return;
+      app.videoTiming[vIdx] = {
+        mediaTime: metadata.mediaTime,
+        presentedFrames: metadata.presentedFrames,
+        now,
+      };
+      app.rvfcHandles[vIdx] = video.requestVideoFrameCallback(onFrame);
+    };
+    app.rvfcHandles[vIdx] = video.requestVideoFrameCallback(onFrame);
+  }
+
+  function handleVideoStall(vIdx) {
+    const st = curState();
+    if (!app.playing || app.seeking || app.stalledPause || st.failedVersions.has(vIdx)) return;
+    app.stalledPause = true;
+    validVideos().forEach(v => v.pause());
+    $("statusText").textContent = "Buffering — paused all streams together to maintain sync...";
+    const waitReady = Promise.all(
+      validVideos().map(v => (v.readyState >= 3 ? Promise.resolve(true) : waitVideoEvent(v, "canplay", 5000)))
+    );
+    waitReady.then(async () => {
+      if (!app.stalledPause) return;
+      app.stalledPause = false;
+      if (!app.playing) return;
+      const ref = getReferenceVideo();
+      await seekAllVideos(ref ? ref.currentTime : st.mediaTime, true);
+      $("statusText").textContent = "Resumed after buffer sync";
+    });
+  }
+
+  function measuredStreamDrift() {
+    const st = curState();
+    const now = performance.now();
+    const rvfcTimes = [];
+    const clockTimes = [];
+    for (let i = 0; i < app.videos.length; i++) {
+      const v = app.videos[i];
+      if (!v || st.failedVersions.has(i)) continue;
+      if (Number.isFinite(v.currentTime)) {
+        clockTimes.push(v.currentTime);
+      }
+      const rv = app.videoTiming[i];
+      if (rv && (now - rv.now) < 350 && Number.isFinite(rv.mediaTime)) {
+        rvfcTimes.push(rv.mediaTime);
+      }
+    }
+    let drift = 0;
+    let anchor = clockTimes.length ? Math.min(...clockTimes) : 0;
+    if (clockTimes.length >= 2) {
+      drift = Math.max(drift, Math.max(...clockTimes) - Math.min(...clockTimes));
+    }
+    if (rvfcTimes.length >= 2) {
+      const d = Math.max(...rvfcTimes) - Math.min(...rvfcTimes);
+      if (d > drift) {
+        drift = d;
+        anchor = Math.min(...rvfcTimes);
+      }
+    }
+    return { drift, anchor, count: Math.max(clockTimes.length, rvfcTimes.length) };
+  }
+
+  function videoMonitorTick() {
+    if (!app.playing) return;
+    const st = curState();
+    const ref = getReferenceVideo();
+    if (!ref) {
+      stopPlayback();
+      return;
+    }
+
+    if (!app.seeking && !app.stalledPause) {
+      const t = ref.currentTime;
+      st.mediaTime = t;
+      updateReadout();
+
+      // Loop range or end-of-clip handling
+      const lo = st.loopIn !== null ? st.loopIn : 0;
+      const hi = st.loopOut !== null ? st.loopOut : app.duration;
+      if (hi > 0 && (t >= hi - 0.015 || ref.ended)) {
+        seekAllVideos(lo, true).catch(() => {});
+        app.rafId = requestAnimationFrame(videoMonitorTick);
+        return;
+      }
+
+      // Drift detection across streams (both rVFC displayed times and media clocks)
+      const measured = measuredStreamDrift();
+      if (measured.count >= 2) {
+        const limit = frameIntervalSec() * 1.05;
+        if (measured.drift > limit) {
+          const now = performance.now();
+          if (now - app.lastResyncAt < 4000) {
+            app.resyncCount += 1;
+          } else {
+            app.resyncCount = 1;
+          }
+          app.lastResyncAt = now;
+          const driftMs = Math.round(measured.drift * 1000);
+          if (app.resyncCount >= 3) {
+            markTrialInvalid(
+              `Stream synchronization could not be recovered (drift ${driftMs} ms exceeded one frame interval). Trial marked unscorable.`
+            );
+            return;
+          }
+          addRuntimeWarning(
+            "drift_resync",
+            "warning",
+            `Measured ${driftMs} ms stream drift (>1 frame interval); paused and resynchronized.`
+          );
+          $("statusText").textContent = `Resynchronizing streams (${driftMs} ms drift)...`;
+          seekAllVideos(measured.anchor, true).catch(() => {});
+        }
+      }
+    }
+    app.rafId = requestAnimationFrame(videoMonitorTick);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Unified Transport Controls
+  // ---------------------------------------------------------------------------
+
+  function stopPlayback() {
+    app.playing = false;
+    app.stalledPause = false;
+    if (app.rafId) {
+      cancelAnimationFrame(app.rafId);
+      app.rafId = null;
+    }
+    app.videos.forEach(v => { try { v.pause(); } catch {} });
+    $("playBtn").textContent = "Play";
+    if (app.trialReady) {
+      $("statusText").textContent = "Paused · Sound off" + (app.origAudioOn ? " (Orig audio on)" : "");
+    }
+  }
+
+  async function togglePlay() {
+    if (!app.trialReady) return;
+    if (app.playing) {
+      stopPlayback();
+      return;
+    }
+    const trial = curTrial();
+    const st = curState();
+    if (trial.mode === "video" && validVideos().length === 0) return;
+
+    app.playing = true;
+    $("playBtn").textContent = "Pause";
+    $("statusText").textContent = trial.mode === "frames"
+      ? `Playing (${app.speed}x · exact frames)`
+      : `Playing (${app.speed}x · synchronized streams)`;
+
+    if (trial.mode === "frames") {
+      app.lastTick = 0;
+      app.frameAcc = 0;
+      app.rafId = requestAnimationFrame(exactPlaybackTick);
+    } else {
+      const ref = getReferenceVideo();
+      const lo = st.loopIn !== null ? st.loopIn : 0;
+      const hi = st.loopOut !== null ? st.loopOut : app.duration;
+      let startT = ref ? ref.currentTime : st.mediaTime;
+      let needsSeek = false;
+      if (hi > 0 && (startT >= hi - 0.02 || startT < lo)) {
+        startT = lo;
+        needsSeek = true;
+      }
+      if (!needsSeek) {
+        needsSeek = validVideos().some(v => Math.abs(v.currentTime - startT) > 0.015);
+      }
+      if (needsSeek) {
+        await seekAllVideos(startT, true);
+      } else {
+        await startValidVideos();
+      }
+      if (app.playing) {
+        app.rafId = requestAnimationFrame(videoMonitorTick);
+      }
+    }
+  }
+
+  async function stepFrames(delta) {
+    if (!app.trialReady) return;
+    stopPlayback();
+    const trial = curTrial();
+    const st = curState();
+    if (trial.mode === "frames") {
+      const next = Math.max(0, Math.min(trial.frames.length - 1, st.targetFrameIdx + delta));
+      st.targetFrameIdx = next;
+      await renderExactFrame(next);
+    } else {
+      const ref = getReferenceVideo();
+      const base = app.seeking ? st.targetTime : (ref ? ref.currentTime : st.mediaTime);
+      const target = Math.max(0, app.duration > 0 ? Math.min(app.duration, base + delta * frameIntervalSec()) : base + delta * frameIntervalSec());
+      st.targetTime = target;
+      await seekAllVideos(target, false);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Trial Lifecycle & Stream Preflight
+  // ---------------------------------------------------------------------------
+
+  function releaseCurrentMedia() {
+    stopPlayback();
+    app.renderToken += 1;
+    app.frameCache.clear();
+    app.frameSlots = [];
+    app.videos.forEach((v, i) => {
+      if (app.rvfcSupported && app.rvfcHandles[i] && v.cancelVideoFrameCallback) {
+        try { v.cancelVideoFrameCallback(app.rvfcHandles[i]); } catch {}
+      }
+      try {
+        v.pause();
+        v.removeAttribute("src");
+        v.load();
+      } catch {}
+    });
+    app.videos = [];
+    app.videoReady = [];
+    app.videoTiming = [];
+    app.rvfcHandles = [];
+    app.resyncCount = 0;
+    app.lastResyncAt = 0;
+    $("stageLayers").replaceChildren();
+  }
+
+  async function beginTrial(idx) {
+    releaseCurrentMedia();
+    app.currentIdx = Math.max(0, Math.min(TRIALS.length - 1, idx));
+    const trial = curTrial();
+    const st = curState();
+    app.trialReady = false;
+    app.origAudioOn = false;
+    $("origAudioBtn").setAttribute("aria-pressed", "false");
+    $("origAudioBtn").textContent = "Orig audio: Off";
+    $("origAudioBtn").style.display = trial.mode === "video" ? "inline-block" : "none";
+
+    $("trialSubtitle").textContent = `Trial ${app.currentIdx + 1} of ${TRIALS.length} · ${[trial.scene, trial.setting].filter(Boolean).join(" · ")} · ${trial.mode === "frames" ? "Exact PNG frames" : "Direct video"}`;
+    $("stageOverlay").textContent = "Checking trial media...";
+    $("stageOverlay").classList.add("show");
+    $("statusText").textContent = "Loading and checking versions...";
+
+    // Populate version switching buttons & pair selectors (blinded labels only)
+    const count = versionCount(st);
+    const vBtns = [];
+    const lOpts = [];
+    const rOpts = [];
+    for (let i = 0; i < count; i++) {
+      const lbl = versionLabel(i);
+      const b = el("button", lbl, {
+        type: "button",
+        class: i === 0 ? "orig-btn" : "",
+        "aria-pressed": "false",
+        title: i < 9 ? `Switch to ${lbl} (key ${i + 1})` : `Switch to ${lbl}`,
+      });
+      b.onclick = () => selectVersion(i);
+      vBtns.push(b);
+      lOpts.push(el("option", lbl, { value: i }));
+      rOpts.push(el("option", lbl, { value: i }));
+    }
+    $("versionButtons").replaceChildren(...vBtns);
+    $("leftSelect").replaceChildren(...lOpts);
+    $("rightSelect").replaceChildren(...rOpts);
+    if (app.compareMode !== "single" && st.leftView === st.rightView && count > 1) {
+      st.rightView = st.leftView === 0 ? 1 : 0;
+    }
+    syncPairSelectors();
+    renderTrialNav();
+    renderBanners();
+    renderScoring();
+    renderObservations();
+
+    if (trial.mode === "frames") {
+      app.refWidth = trial.width || 480;
+      app.refHeight = trial.height || 270;
+      app.fpsNum = trial.fps_num || 24;
+      app.fpsDen = trial.fps_den || 1;
+      app.fpsKnown = true;
+      app.duration = (trial.frames.length - 1) / nominalFps();
+
+      $("scrub").min = "0";
+      $("scrub").max = String(Math.max(0, trial.frames.length - 1));
+      $("scrub").step = "1";
+      $("scrub").value = String(st.frameIdx);
+      updateLoopUI();
+
+      const layers = [];
+      for (let i = 0; i < count; i++) {
+        const layer = el("div", "", { class: "media-layer" });
+        const img = el("img", "", { class: "media-el", alt: versionLabel(i), draggable: "false" });
+        layer.append(img);
+        layers.push(layer);
+        app.frameSlots.push(img);
+      }
+      $("stageLayers").replaceChildren(...layers);
+
+      // Verify initial frame loads for every version before allowing voting
+      const token = ++app.renderToken;
+      const checks = await Promise.all(
+        Array.from({ length: count }, (_, vIdx) =>
+          loadFrameImage(vIdx, st.frameIdx)
+            .then(img => ({ vIdx, img, error: null }))
+            .catch(err => ({ vIdx, img: null, error: err }))
+        )
+      );
+      if (token !== app.renderToken) return;
+
+      const failedLabels = [];
+      for (const r of checks) {
+        if (r.error) {
+          st.failedVersions.add(r.vIdx);
+          failedLabels.push(versionLabel(r.vIdx));
+        } else {
+          app.frameSlots[r.vIdx].src = r.img.src;
+        }
+      }
+      $("stageOverlay").classList.remove("show");
+      app.trialReady = true;
+      updateStageLayout();
+      updateReadout();
+      if (failedLabels.length) {
+        markTrialInvalid(`Initial frame failed to load for ${failedLabels.join(", ")}. Trial marked unscorable.`);
+      } else {
+        $("statusText").textContent = "Paused · Sound off · Exact frame sync ready";
+        prefetchExactWindow(st.frameIdx);
+      }
+      renderScoring();
+      return;
+    }
+
+    // Direct video mode
+    app.fpsKnown = Boolean(trial.fps_num && trial.fps_den);
+    app.fpsNum = trial.fps_num || 24;
+    app.fpsDen = trial.fps_den || 1;
+    app.refWidth = trial.width || 640;
+    app.refHeight = trial.height || 360;
+    app.duration = trial.duration || 0;
+
+    if (!app.rvfcSupported) {
+      addRuntimeWarning(
+        "no_rvfc",
+        "warning",
+        "Browser does not expose requestVideoFrameCallback; frame-level sync measurement is uncertain."
+      );
+    }
+    if (!app.fpsKnown) {
+      addRuntimeWarning(
+        "unknown_fps",
+        "warning",
+        "Frame rate could not be read from container metadata; stepping and drift threshold assume 24 fps."
+      );
+    }
+
+    const sources = [trial.original.src, ...st.order.map(c => c.src)];
+    const layers = [];
+    const videos = [];
+    const readyPromises = [];
+
+    sources.forEach((src, vIdx) => {
+      const layer = el("div", "", { class: "media-layer" });
       const v = document.createElement("video");
-      v.src = src;
+      v.className = "media-el";
       v.muted = true;
-      v.loop = true;
+      v.defaultMuted = true;
+      v.volume = 0;
       v.playsInline = true;
       v.preload = "auto";
-      return v;
-    });
-    state.videos = videos;
-    $("mediaSlot").replaceChildren(...videos);
-    videos[0].addEventListener("loadedmetadata", () => {
-      $("scrub").min = "0";
-      $("scrub").max = String(videos[0].duration || 1);
-      $("scrub").step = "0.01";
-    });
-    videos[0].addEventListener("timeupdate", () => {
-      $("scrub").value = String(videos[0].currentTime);
-      $("readout").textContent = `${videos[0].currentTime.toFixed(3)} s`;
-    });
-    selectView(0);
-  }
-}
+      v.controls = false;
+      v.setAttribute("aria-label", versionLabel(vIdx));
+      v.addEventListener("waiting", () => handleVideoStall(vIdx));
+      v.addEventListener("stalled", () => handleVideoStall(vIdx));
+      layer.append(v);
+      layers.push(layer);
+      videos.push(v);
 
-$("playBtn").onclick = togglePlay;
-$("scrub").oninput = () => {
-  const trial = currentTrial();
-  if (trial.mode === "frames") {
-    renderFrame(Number($("scrub").value)).catch(() => {});
-  } else {
-    const t = Number($("scrub").value);
-    state.videos.forEach(v => { v.currentTime = t; });
-  }
-};
-$("nextBtn").onclick = () => {
-  if ($("nextBtn").textContent === "Skip") {
-    recordVote("skip");
-  }
-  if (state.index + 1 < TRIALS.length) {
-    beginTrial(state.index + 1);
-  }
-};
-$("copyBtn").onclick = async () => {
-  const lines = ["scene\tsetting\tchoice", ...state.results.map(r => `${r.scene}\t${r.setting}\t${r.choice}`)];
-  try {
-    await navigator.clipboard.writeText(lines.join("\n"));
-    $("copyBtn").textContent = "Copied";
-  } catch {
-    $("copyBtn").textContent = "Copy failed";
-  }
-};
+      const p = new Promise(resolve => {
+        let settled = false;
+        const done = (ok, reason = "") => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          v.removeEventListener("loadeddata", onData);
+          v.removeEventListener("error", onErr);
+          resolve({ vIdx, ok, reason });
+        };
+        const onData = () => {
+          if (v.videoWidth > 0 && v.videoHeight > 0 && Number.isFinite(v.duration) && v.duration > 0) {
+            done(true);
+          } else {
+            done(false, "decoded zero-sized or zero-duration video");
+          }
+        };
+        const onErr = () => done(false, "browser could not decode this stream");
+        const timer = setTimeout(() => {
+          if (v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
+            done(true);
+          } else {
+            done(false, "timed out waiting for video decoder");
+          }
+        }, 6000);
+        v.addEventListener("loadeddata", onData, { once: true });
+        v.addEventListener("error", onErr, { once: true });
+        v.src = src;
+        v.load();
+      });
+      readyPromises.push(p);
+    });
 
-addEventListener("keydown", event => {
-  if (event.target.matches("input, textarea") || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === " ") {
+    app.videos = videos;
+    $("stageLayers").replaceChildren(...layers);
+    const token = ++app.renderToken;
+    const outcomes = await Promise.all(readyPromises);
+    if (token !== app.renderToken) return;
+
+    const failedLabels = [];
+    const loadedDims = new Set();
+    const loadedDurations = [];
+
+    outcomes.forEach(o => {
+      const v = app.videos[o.vIdx];
+      if (!o.ok) {
+        st.failedVersions.add(o.vIdx);
+        failedLabels.push(versionLabel(o.vIdx));
+      } else {
+        loadedDims.add(`${v.videoWidth}x${v.videoHeight}`);
+        if (Number.isFinite(v.duration) && v.duration > 0) loadedDurations.push(v.duration);
+        attachVideoFrameCallback(v, o.vIdx);
+      }
+    });
+
+    const ref = getReferenceVideo();
+    if (ref && ref.videoWidth > 0 && ref.videoHeight > 0) {
+      app.refWidth = ref.videoWidth;
+      app.refHeight = ref.videoHeight;
+    }
+    if (loadedDurations.length) {
+      app.duration = Math.min(...loadedDurations);
+      if (loadedDurations.length > 1) {
+        const diff = Math.max(...loadedDurations) - Math.min(...loadedDurations);
+        if (diff > Math.max(0.05, frameIntervalSec() * 1.5)) {
+          addRuntimeWarning(
+            "runtime_duration_mismatch",
+            "warning",
+            `Decoded stream durations differ by ${diff.toFixed(3)} s; playback stops or loops at the shorter length.`
+          );
+        }
+      }
+    }
+    if (loadedDims.size > 1) {
+      addRuntimeWarning(
+        "runtime_dimensions_mismatch",
+        "warning",
+        `Decoded stream resolutions differ (${[...loadedDims].join(", ")}).`
+      );
+    }
+
+    $("scrub").min = "0";
+    $("scrub").max = String(app.duration || 1);
+    $("scrub").step = "0.001";
+    $("scrub").value = String(st.mediaTime);
+    updateLoopUI();
+
+    $("stageOverlay").classList.remove("show");
+    app.trialReady = true;
+
+    if (st.mediaTime > 0 && validVideos().length) {
+      await seekAllVideos(st.mediaTime, false);
+    } else {
+      updateStageLayout();
+      updateReadout();
+    }
+
+    if (failedLabels.length) {
+      const others = validVideos().length > 0 ? " Decodable versions remain inspectable." : "";
+      markTrialInvalid(
+        `${failedLabels.join(", ")} could not be decoded by this browser.${others} This trial cannot be scored.`
+      );
+    } else {
+      $("statusText").textContent = "Paused · Sound off · All streams decoded and checked";
+      renderScoring();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering: Nav, Banners, Scoring, Observations, Summaries & Exports
+  // ---------------------------------------------------------------------------
+
+  function renderTrialNav() {
+    $("prevTrialBtn").disabled = app.currentIdx === 0;
+    $("nextTrialBtn").disabled = app.currentIdx >= TRIALS.length - 1;
+    const opts = TRIALS.map((t, i) => {
+      const st = trialStates[i];
+      const tag = st.status === "pending" ? "" : ` [${st.status}]`;
+      const name = `${i + 1}. ${[t.scene, t.setting].filter(Boolean).join(" · ")}${tag}`;
+      return el("option", name, { value: i });
+    });
+    $("trialSelect").replaceChildren(...opts);
+    $("trialSelect").value = String(app.currentIdx);
+
+    const anyLockedHidden = trialStates.some(s => s.locked && !s.revealed);
+    $("revealAllBtn").style.display = app.delayedReveal ? "inline-block" : "none";
+    $("revealAllBtn").disabled = !anyLockedHidden;
+  }
+
+  function renderBanners() {
+    const st = curState();
+    const warnings = allWarnings(st);
+    const nodes = warnings.map(w => el("div", w.message, { class: `banner ${w.severity === "error" ? "err" : "warn"}` }));
+    $("banners").replaceChildren(...nodes);
+  }
+
+  function renderRevealMetadata(trial, st) {
+    const box = $("revealMetaBox");
+    if (!st.revealed) {
+      box.style.display = "none";
+      box.replaceChildren();
+      return;
+    }
+    const rows = [
+      { label: "Original", encoder: "original", meta: trial.original.meta || {} },
+      ...st.order.map((c, i) => ({ label: candidateLetter(i), encoder: c.encoder, meta: c.meta || {} })),
+    ];
+    const tbl = document.createElement("table");
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    ["View", "Identity", "Format", "Dimensions", "Timing"].forEach(h => hr.append(el("th", h)));
+    thead.append(hr);
+    const tbody = document.createElement("tbody");
+    rows.forEach(r => {
+      const tr = document.createElement("tr");
+      const m = r.meta;
+      const fmt = [m.container, m.codec].filter(Boolean).join(" / ") || "—";
+      const dim = m.width && m.height ? `${m.width}x${m.height}` : "—";
+      let timing = "—";
+      if (trial.mode === "frames") {
+        timing = `${m.frame_count || trial.frames.length} frames @ ${(trial.fps_num / trial.fps_den).toFixed(3)} fps`;
+      } else {
+        const parts = [];
+        if (m.duration) parts.push(`${Number(m.duration).toFixed(3)} s`);
+        if (m.fps_num && m.fps_den) parts.push(`${(m.fps_num / m.fps_den).toFixed(3)} fps${m.vfr ? " VFR" : ""}`);
+        if (parts.length) timing = parts.join(" · ");
+      }
+      tr.append(el("td", r.label), el("td", r.encoder), el("td", fmt), el("td", dim), el("td", timing));
+      tbody.append(tr);
+    });
+    tbl.append(thead, tbody);
+    box.replaceChildren(tbl);
+    box.style.display = "block";
+  }
+
+  function renderScoring() {
+    const trial = curTrial();
+    const st = curState();
+    const single = st.order.length === 1;
+    $("questionText").textContent = single
+      ? "Is a difference visible compared to the original?"
+      : "Which looks closest to the original?";
+
+    const pill = $("trialStatePill");
+    pill.className = "pill";
+    if (st.status === "invalid") {
+      pill.textContent = "Unscorable (invalid)";
+      pill.classList.add("invalid");
+    } else if (st.status === "voted" || st.status === "tie") {
+      pill.textContent = st.revealed ? "Locked & revealed" : "Locked (hidden)";
+      pill.classList.add("voted");
+    } else if (st.status === "skip") {
+      pill.textContent = st.revealed ? "Skipped & revealed" : "Skipped";
+      pill.classList.add("skip");
+    } else {
+      pill.textContent = app.trialReady ? "Ready to vote" : "Checking...";
+    }
+
+    const canVote = app.trialReady && !st.locked && st.status !== "invalid";
+    const buttons = [];
+
+    if (single) {
+      const yesBtn = el("button", "Difference visible", {
+        type: "button",
+        "aria-pressed": String(st.status === "voted"),
+      });
+      yesBtn.disabled = !canVote;
+      yesBtn.onclick = () => lockAnswer("voted", "Difference visible", st.order[0].encoder);
+      buttons.push(yesBtn);
+    } else {
+      st.order.forEach((cand, i) => {
+        const lbl = candidateLetter(i);
+        const btn = el("button", lbl, {
+          type: "button",
+          "aria-pressed": String(st.status === "voted" && st.choiceLabel === lbl),
+        });
+        btn.disabled = !canVote;
+        btn.onclick = () => lockAnswer("voted", lbl, cand.encoder);
+        buttons.push(btn);
+      });
+    }
+
+    const tieBtn = el("button", "No visible difference", {
+      type: "button",
+      "aria-pressed": String(st.status === "tie"),
+    });
+    tieBtn.disabled = !canVote;
+    tieBtn.onclick = () => lockAnswer("tie", "No visible difference", "");
+    buttons.push(tieBtn);
+
+    const skipBtn = el("button", "Skip", {
+      type: "button",
+      "aria-pressed": String(st.status === "skip"),
+    });
+    skipBtn.disabled = st.locked || st.status === "invalid";
+    skipBtn.onclick = () => lockAnswer("skip", "Skip", "");
+    buttons.push(skipBtn);
+
+    if (app.currentIdx + 1 < TRIALS.length && (st.locked || st.status === "invalid")) {
+      const adv = el("button", "Next trial ->", { type: "button", class: "primary" });
+      adv.onclick = () => beginTrial(app.currentIdx + 1);
+      buttons.push(adv);
+    }
+    $("answerButtons").replaceChildren(...buttons);
+
+    if (st.status === "invalid") {
+      $("revealBox").textContent = "This trial is marked unscorable and excluded from totals. Use Next trial to continue.";
+    } else if (st.locked && st.revealed) {
+      const mapStr = st.order.map((c, i) => `${candidateLetter(i)} = ${c.encoder}`).join(" · ");
+      const pick = st.choiceEncoder ? `Your choice: ${st.choiceLabel} (${st.choiceEncoder}).` : `Your choice: ${st.choiceLabel}.`;
+      $("revealBox").textContent = `${pick} Mapping: ${mapStr}.`;
+    } else if (st.locked) {
+      $("revealBox").textContent = `Answer locked (${st.choiceLabel}). Identities stay hidden until you click "Reveal all locked".`;
+    } else {
+      $("revealBox").textContent = "";
+    }
+
+    renderRevealMetadata(trial, st);
+  }
+
+  function lockAnswer(status, label, encoder) {
+    const st = curState();
+    if (st.locked || st.status === "invalid") return;
+    st.status = status;
+    st.locked = true;
+    st.choiceLabel = label;
+    st.choiceEncoder = encoder;
+    st.choicePosition = currentPosition();
+    st.choiceMode = app.compareMode;
+    if (!app.delayedReveal || app.sessionRevealed) {
+      st.revealed = true;
+    }
+    app.unsaved = true;
+    renderTrialNav();
+    renderScoring();
+    renderSummary();
+    renderDetailTable();
+  }
+
+  function revealAllLocked() {
+    app.sessionRevealed = true;
+    trialStates.forEach(st => {
+      if (st.locked) st.revealed = true;
+    });
+    renderTrialNav();
+    renderScoring();
+    renderSummary();
+    renderDetailTable();
+  }
+
+  function renderObservations() {
+    const st = curState();
+    const list = $("obsList");
+    if (!st.observations.length) {
+      list.replaceChildren(el("li", "No observations pinned for this trial yet.", { class: "muted" }));
+      return;
+    }
+    list.replaceChildren(...st.observations.map((obs, idx) => {
+      const li = document.createElement("li");
+      const left = document.createElement("div");
+      const posLabel = obs.frame_exact
+        ? `F${obs.frame_index} (${obs.time_s.toFixed(3)} s)`
+        : `${obs.time_s.toFixed(3)} s${obs.frame_index !== null ? ` (~F${obs.frame_index})` : ""}`;
+      const jump = el("button", posLabel, { type: "button", class: "obs-jump mono", title: "Jump playhead to this moment" });
+      jump.onclick = () => {
+        stopPlayback();
+        const trial = curTrial();
+        if (trial.mode === "frames") {
+          const i = trial.indices.indexOf(obs.frame_index);
+          if (i >= 0) renderExactFrame(i).catch(() => {});
+        } else {
+          seekAllVideos(obs.time_s, false).catch(() => {});
+        }
+      };
+      left.append(jump, document.createTextNode(` [${obs.comparison_mode}] ${obs.text}`));
+      const del = el("button", "x", { type: "button", class: "small", "aria-label": "Remove observation" });
+      del.onclick = () => {
+        st.observations.splice(idx, 1);
+        app.unsaved = true;
+        renderObservations();
+      };
+      li.append(left, del);
+      return li;
+    }));
+  }
+
+  function addObservation() {
+    const input = $("noteInput");
+    const text = input.value.trim();
+    if (!text) return;
+    const st = curState();
+    const pos = currentPosition();
+    st.observations.push({
+      time_s: pos.time_s,
+      frame_index: pos.frame_index,
+      frame_exact: pos.frame_exact,
+      comparison_mode: app.compareMode,
+      text,
+    });
+    input.value = "";
+    app.unsaved = true;
+    renderObservations();
+  }
+
+  function renderSummary() {
+    const votedCount = trialStates.filter(s => s.status === "voted").length;
+    const tieCount = trialStates.filter(s => s.status === "tie").length;
+    const skipCount = trialStates.filter(s => s.status === "skip").length;
+    const invalidCount = trialStates.filter(s => s.status === "invalid").length;
+    const pendingCount = trialStates.filter(s => s.status === "pending").length;
+    $("summaryCounts").textContent =
+      `Scored: ${votedCount + tieCount} (${votedCount} preference, ${tieCount} no difference) · Skipped: ${skipCount} · Invalid (excluded): ${invalidCount} · Pending: ${pendingCount}`;
+
+    const anyRevealed = trialStates.some(s => s.revealed);
+    if (!anyRevealed) {
+      $("summaryHead").replaceChildren(
+        el("th", "Setting"),
+        el("th", "Locked"),
+        el("th", "No visible difference"),
+        el("th", "Skipped"),
+        el("th", "Invalid (excluded)")
+      );
+      const settings = [...new Set(TRIALS.map(t => t.setting))];
+      $("summaryBody").replaceChildren(...settings.map(setting => {
+        const subset = trialStates.filter((s, i) => TRIALS[i].setting === setting);
+        const tr = document.createElement("tr");
+        tr.append(
+          el("td", setting || "Default"),
+          el("td", String(subset.filter(s => s.status === "voted").length)),
+          el("td", String(subset.filter(s => s.status === "tie").length)),
+          el("td", String(subset.filter(s => s.status === "skip").length)),
+          el("td", String(subset.filter(s => s.status === "invalid").length))
+        );
+        return tr;
+      }));
+      return;
+    }
+
+    // Only show encoder columns for encoders that have been revealed in at least one trial
+    const revealedEncoders = [];
+    trialStates.forEach(st => {
+      if (!st.revealed) return;
+      st.order.forEach(c => {
+        if (!revealedEncoders.includes(c.encoder)) revealedEncoders.push(c.encoder);
+      });
+    });
+
+    $("summaryHead").replaceChildren(
+      el("th", "Setting"),
+      ...revealedEncoders.map(enc => el("th", enc)),
+      el("th", "No visible difference"),
+      el("th", "Skipped"),
+      el("th", "Invalid (excluded)")
+    );
+    const settings = [...new Set(TRIALS.map(t => t.setting))];
+    $("summaryBody").replaceChildren(...settings.map(setting => {
+      const subset = trialStates.filter((s, i) => TRIALS[i].setting === setting);
+      const tr = document.createElement("tr");
+      tr.append(el("td", setting || "Default"));
+      revealedEncoders.forEach(enc => {
+        const n = subset.filter(s => s.revealed && s.status === "voted" && s.choiceEncoder === enc).length;
+        tr.append(el("td", String(n)));
+      });
+      tr.append(
+        el("td", String(subset.filter(s => s.status === "tie").length)),
+        el("td", String(subset.filter(s => s.status === "skip").length)),
+        el("td", String(subset.filter(s => s.status === "invalid").length))
+      );
+      return tr;
+    }));
+  }
+
+  function renderDetailTable() {
+    $("detailBody").replaceChildren(...TRIALS.map((trial, i) => {
+      const st = trialStates[i];
+      const tr = document.createElement("tr");
+      const label = [trial.scene, trial.setting].filter(Boolean).join(" · ");
+      const choiceText = st.status === "voted"
+        ? (st.revealed ? `${st.choiceLabel} (${st.choiceEncoder})` : st.choiceLabel)
+        : (st.choiceLabel || "—");
+      const mappingText = st.revealed
+        ? Object.entries(st.letterMap).map(([k, v]) => `${k}=${v}`).join(", ")
+        : "Hidden";
+      const posText = st.choicePosition
+        ? `${st.choicePosition.time_s.toFixed(3)}s${st.choicePosition.frame_index !== null ? ` F${st.choicePosition.frame_index}` : ""}`
+        : "—";
+      const warnText = allWarnings(st).map(w => w.code).join(", ") || "—";
+      tr.append(
+        el("td", String(st.trialOrder)),
+        el("td", label),
+        el("td", st.status),
+        el("td", choiceText),
+        el("td", mappingText),
+        el("td", posText),
+        el("td", st.locked ? st.choiceMode : "—"),
+        el("td", warnText)
+      );
+      return tr;
+    }));
+  }
+
+  function buildExportData() {
+    const encoderCounts = {};
+    const bySetting = {};
+    const trialsOut = TRIALS.map((trial, i) => {
+      const st = trialStates[i];
+      const settingKey = trial.setting || "";
+      const bucket = (bySetting[settingKey] ??= {
+        scored_trials: 0,
+        encoder_choices: {},
+        no_visible_difference: 0,
+        skips: 0,
+        invalid_excluded: 0,
+        pending: 0,
+      });
+
+      if (st.status === "voted") {
+        bucket.scored_trials += 1;
+        bucket.encoder_choices[st.choiceEncoder] = (bucket.encoder_choices[st.choiceEncoder] || 0) + 1;
+        encoderCounts[st.choiceEncoder] = (encoderCounts[st.choiceEncoder] || 0) + 1;
+      } else if (st.status === "tie") {
+        bucket.scored_trials += 1;
+        bucket.no_visible_difference += 1;
+      } else if (st.status === "skip") {
+        bucket.skips += 1;
+      } else if (st.status === "invalid") {
+        bucket.invalid_excluded += 1;
+      } else {
+        bucket.pending += 1;
+      }
+
+      const combinedNote = st.observations.map(o => {
+        const pos = o.frame_index !== null ? `F${o.frame_index}@${o.time_s.toFixed(3)}s` : `${o.time_s.toFixed(3)}s`;
+        return `[${pos} ${o.comparison_mode}] ${o.text}`;
+      }).join(" | ");
+
+      return {
+        trial_order: st.trialOrder,
+        scene: trial.scene,
+        setting: trial.setting,
+        input_mode: trial.mode,
+        status: st.status,
+        revealed: st.revealed,
+        letter_mapping: { ...st.letterMap },
+        choice_label: st.choiceLabel,
+        choice_encoder: st.choiceEncoder,
+        note: combinedNote,
+        observations: st.observations.map(o => ({ ...o })),
+        position: st.choicePosition ? { ...st.choicePosition } : null,
+        comparison_mode: st.locked ? st.choiceMode : app.compareMode,
+        timing_warnings: allWarnings(st).map(w => ({ code: w.code, severity: w.severity, message: w.message })),
+        invalid_reason: st.invalidReason || null,
+      };
+    });
+
+    return {
+      schema_version: 1,
+      title: DATA.title,
+      exported_at: new Date().toISOString(),
+      delayed_reveal: app.delayedReveal,
+      summary: {
+        total_trials: TRIALS.length,
+        scored_trials: trialStates.filter(s => s.status === "voted" || s.status === "tie").length,
+        encoder_choices: encoderCounts,
+        no_visible_difference: trialStates.filter(s => s.status === "tie").length,
+        skips: trialStates.filter(s => s.status === "skip").length,
+        invalid_excluded: trialStates.filter(s => s.status === "invalid").length,
+        pending: trialStates.filter(s => s.status === "pending").length,
+        by_setting: bySetting,
+      },
+      trials: trialsOut,
+    };
+  }
+
+  function escapeTsv(value) {
+    return String(value ?? "").replace(/[\t\r\n]+/g, " ");
+  }
+
+  function buildTsv(exported) {
+    const header = [
+      "trial_order",
+      "scene",
+      "setting",
+      "status",
+      "letter_mapping",
+      "choice_label",
+      "choice_encoder",
+      "note",
+      "position_s",
+      "position_frame",
+      "comparison_mode",
+      "timing_warnings",
+    ];
+    const rows = exported.trials.map(t => [
+      t.trial_order,
+      t.scene,
+      t.setting,
+      t.status,
+      Object.entries(t.letter_mapping).map(([k, v]) => `${k}=${v}`).join("; "),
+      t.choice_label,
+      t.choice_encoder,
+      t.note,
+      t.position ? t.position.time_s.toFixed(3) : "",
+      t.position && t.position.frame_index !== null ? t.position.frame_index : "",
+      t.comparison_mode,
+      t.timing_warnings.map(w => w.code).join("; "),
+    ].map(escapeTsv).join("\t"));
+    return [header.join("\t"), ...rows].join("\n");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pointer Interaction: Draggable Wipe Handle, Locked Pan & Wheel Zoom
+  // ---------------------------------------------------------------------------
+
+  const wipeHandle = $("wipeHandle");
+  let draggingWipe = false;
+  wipeHandle.addEventListener("pointerdown", event => {
+    event.stopPropagation();
+    draggingWipe = true;
+    wipeHandle.setPointerCapture(event.pointerId);
+  });
+  wipeHandle.addEventListener("pointermove", event => {
+    if (!draggingWipe) return;
+    const rect = $("stage").getBoundingClientRect();
+    app.wipePct = Math.max(0, Math.min(100, ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100));
+    updateStageLayout();
+  });
+  const endWipe = () => { draggingWipe = false; };
+  wipeHandle.addEventListener("pointerup", endWipe);
+  wipeHandle.addEventListener("pointercancel", endWipe);
+  wipeHandle.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      app.wipePct = Math.max(0, app.wipePct - (event.shiftKey ? 10 : 2));
+      updateStageLayout();
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      app.wipePct = Math.min(100, app.wipePct + (event.shiftKey ? 10 : 2));
+      updateStageLayout();
+    }
+  });
+
+  // Panning on the stage
+  const stageEl = $("stage");
+  let panning = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let panOriginX = 0;
+  let panOriginY = 0;
+
+  stageEl.addEventListener("pointerdown", event => {
+    if (event.target === wipeHandle || wipeHandle.contains(event.target)) return;
+    if (app.zoomMode === "fit") return;
+    panning = true;
+    stageEl.classList.add("dragging");
+    panStartX = event.clientX;
+    panStartY = event.clientY;
+    panOriginX = app.panX;
+    panOriginY = app.panY;
+    stageEl.setPointerCapture(event.pointerId);
+  });
+  stageEl.addEventListener("pointermove", event => {
+    if (!panning) return;
+    const rect = stageEl.getBoundingClientRect();
+    const paneW = app.compareMode === "side" ? Math.max(1, (rect.width - 2) / 2) : Math.max(1, rect.width);
+    const scale = effectiveScale(paneW, Math.max(1, rect.height));
+    app.panX = panOriginX + (event.clientX - panStartX) / Math.max(0.01, scale);
+    app.panY = panOriginY + (event.clientY - panStartY) / Math.max(0.01, scale);
+    updateStageLayout();
+  });
+  const endPan = () => {
+    panning = false;
+    stageEl.classList.remove("dragging");
+  };
+  stageEl.addEventListener("pointerup", endPan);
+  stageEl.addEventListener("pointercancel", endPan);
+
+  stageEl.addEventListener("wheel", event => {
     event.preventDefault();
-    togglePlay();
-  }
-  const n = Number(event.key) - 1;
-  if (Number.isInteger(n) && n >= 0 && n <= state.order.length) {
-    selectView(n);
-  }
-});
+    const rect = stageEl.getBoundingClientRect();
+    const paneW = app.compareMode === "side" ? Math.max(1, (rect.width - 2) / 2) : Math.max(1, rect.width);
+    const currentScale = effectiveScale(paneW, Math.max(1, rect.height));
+    const factor = event.deltaY < 0 ? 1.25 : 0.8;
+    setZoom("manual", currentScale * factor);
+  }, { passive: false });
 
-renderSummary();
-beginTrial(0);
+  // ---------------------------------------------------------------------------
+  // Event Bindings & Keyboard Shortcuts
+  // ---------------------------------------------------------------------------
+
+  $("playBtn").onclick = () => togglePlay();
+  $("stepBackBtn").onclick = () => stepFrames(-1);
+  $("stepFwdBtn").onclick = () => stepFrames(1);
+
+  $("scrub").addEventListener("input", () => {
+    if (!app.trialReady) return;
+    const trial = curTrial();
+    if (trial.mode === "frames") {
+      stopPlayback();
+      renderExactFrame(Number($("scrub").value)).catch(() => {});
+    } else {
+      seekAllVideos(Number($("scrub").value), false).catch(() => {});
+    }
+  });
+
+  $("speedSelect").onchange = () => {
+    app.speed = Number($("speedSelect").value) || 1;
+    app.videos.forEach(v => { v.playbackRate = app.speed; });
+  };
+
+  $("loopInBtn").onclick = () => {
+    const trial = curTrial();
+    const st = curState();
+    const pos = trial.mode === "frames" ? st.frameIdx : (getReferenceVideo()?.currentTime ?? st.mediaTime);
+    st.loopIn = pos;
+    if (st.loopOut !== null && st.loopOut <= st.loopIn) st.loopOut = null;
+    updateLoopUI();
+  };
+  $("loopOutBtn").onclick = () => {
+    const trial = curTrial();
+    const st = curState();
+    const pos = trial.mode === "frames" ? st.frameIdx : (getReferenceVideo()?.currentTime ?? st.mediaTime);
+    st.loopOut = pos;
+    if (st.loopIn !== null && st.loopOut <= st.loopIn) st.loopIn = null;
+    updateLoopUI();
+  };
+  $("loopClearBtn").onclick = () => {
+    const st = curState();
+    st.loopIn = null;
+    st.loopOut = null;
+    updateLoopUI();
+  };
+  $("resetPlayBtn").onclick = () => {
+    stopPlayback();
+    const trial = curTrial();
+    const st = curState();
+    if (trial.mode === "frames") {
+      renderExactFrame(st.loopIn ?? 0).catch(() => {});
+    } else {
+      seekAllVideos(st.loopIn ?? 0, false).catch(() => {});
+    }
+  };
+  $("origAudioBtn").onclick = () => {
+    app.origAudioOn = !app.origAudioOn;
+    $("origAudioBtn").setAttribute("aria-pressed", String(app.origAudioOn));
+    $("origAudioBtn").textContent = app.origAudioOn ? "Orig audio: On" : "Orig audio: Off";
+    updateAudioRouting();
+  };
+
+  $("modeSingleBtn").onclick = () => setCompareMode("single");
+  $("modeWipeBtn").onclick = () => setCompareMode("wipe");
+  $("modeSideBtn").onclick = () => setCompareMode("side");
+
+  $("leftSelect").onchange = () => {
+    const st = curState();
+    const picked = Number($("leftSelect").value);
+    if (picked === st.rightView && versionCount(st) > 1) st.rightView = st.leftView;
+    st.leftView = picked;
+    syncPairSelectors();
+    if (curTrial().mode === "frames") renderExactFrame(st.targetFrameIdx).catch(() => {});
+    else updateStageLayout();
+  };
+  $("rightSelect").onchange = () => {
+    const st = curState();
+    const picked = Number($("rightSelect").value);
+    if (picked === st.leftView && versionCount(st) > 1) st.leftView = st.rightView;
+    st.rightView = picked;
+    syncPairSelectors();
+    if (curTrial().mode === "frames") renderExactFrame(st.targetFrameIdx).catch(() => {});
+    else updateStageLayout();
+  };
+  $("swapPairBtn").onclick = () => {
+    const st = curState();
+    [st.leftView, st.rightView] = [st.rightView, st.leftView];
+    syncPairSelectors();
+    updateStageLayout();
+  };
+
+  $("zoomFitBtn").onclick = () => setZoom("fit");
+  $("zoom1Btn").onclick = () => setZoom("manual", 1);
+  $("zoom2Btn").onclick = () => setZoom("manual", 2);
+  $("zoom4Btn").onclick = () => setZoom("manual", 4);
+  $("zoom8Btn").onclick = () => setZoom("manual", 8);
+  $("zoomResetBtn").onclick = () => {
+    app.panX = 0;
+    app.panY = 0;
+    setZoom("fit");
+  };
+  $("pixelBtn").onclick = () => {
+    app.pixelated = !app.pixelated;
+    updateStageLayout();
+  };
+  $("fullscreenBtn").onclick = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      $("workspace").requestFullscreen?.().catch(() => {});
+    }
+  };
+  document.addEventListener("fullscreenchange", () => {
+    $("fullscreenBtn").setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
+    setTimeout(updateStageLayout, 30);
+  });
+
+  $("prevTrialBtn").onclick = () => { if (app.currentIdx > 0) beginTrial(app.currentIdx - 1); };
+  $("nextTrialBtn").onclick = () => { if (app.currentIdx + 1 < TRIALS.length) beginTrial(app.currentIdx + 1); };
+  $("trialSelect").onchange = () => beginTrial(Number($("trialSelect").value));
+
+  $("delayedRevealToggle").onchange = () => {
+    app.delayedReveal = $("delayedRevealToggle").checked;
+    if (!app.delayedReveal) {
+      revealAllLocked();
+    } else {
+      app.sessionRevealed = false;
+      renderTrialNav();
+    }
+  };
+  $("revealAllBtn").onclick = revealAllLocked;
+
+  $("addNoteBtn").onclick = addObservation;
+  $("noteInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addObservation();
+    }
+  });
+
+  $("copyTsvBtn").onclick = async () => {
+    const tsv = buildTsv(buildExportData());
+    const fb = $("clipboardFallback");
+    try {
+      await navigator.clipboard.writeText(tsv);
+      app.unsaved = false;
+      $("copyTsvBtn").textContent = "Copied TSV";
+      setTimeout(() => { $("copyTsvBtn").textContent = "Copy TSV"; }, 1800);
+      fb.classList.remove("show");
+    } catch {
+      fb.value = tsv;
+      fb.classList.add("show");
+      fb.focus();
+      fb.select();
+      app.unsaved = false;
+      $("copyTsvBtn").textContent = "TSV shown below";
+    }
+  };
+
+  $("downloadJsonBtn").onclick = () => {
+    const payload = JSON.stringify(buildExportData(), null, 2);
+    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "video_tester_results.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    app.unsaved = false;
+  };
+
+  window.addEventListener("beforeunload", event => {
+    if (!app.unsaved) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
+  window.addEventListener("resize", () => updateStageLayout());
+
+  document.addEventListener("keydown", event => {
+    if ((event.target instanceof Element && event.target.matches("input, textarea, select")) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target === wipeHandle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) return;
+
+    const k = event.key;
+    if (k === " ") {
+      event.preventDefault();
+      if (!event.repeat) togglePlay();
+    } else if (k === "ArrowLeft") {
+      event.preventDefault();
+      stepFrames(-1);
+    } else if (k === "ArrowRight") {
+      event.preventDefault();
+      stepFrames(1);
+    } else if (k === "ArrowUp") {
+      event.preventDefault();
+      const st = curState();
+      const cur = app.compareMode === "single" ? st.activeView : st.rightView;
+      selectVersion((cur - 1 + versionCount(st)) % versionCount(st));
+    } else if (k === "ArrowDown") {
+      event.preventDefault();
+      const st = curState();
+      const cur = app.compareMode === "single" ? st.activeView : st.rightView;
+      selectVersion((cur + 1) % versionCount(st));
+    } else if (k >= "1" && k <= "9") {
+      const idx = Number(k) - 1;
+      if (idx < versionCount()) selectVersion(idx);
+    } else if (k === "f" || k === "F") {
+      event.preventDefault();
+      $("fullscreenBtn").click();
+    } else if (k === "w" || k === "W") {
+      setCompareMode(app.compareMode === "wipe" ? "single" : "wipe");
+    } else if (k === "s" || k === "S") {
+      setCompareMode(app.compareMode === "side" ? "single" : "side");
+    } else if (k === "x" || k === "X") {
+      if (app.compareMode !== "single") $("swapPairBtn").click();
+    } else if (k === "[") {
+      $("loopInBtn").click();
+    } else if (k === "]") {
+      $("loopOutBtn").click();
+    } else if (k === "r" || k === "R") {
+      $("resetPlayBtn").click();
+    } else if (k === "0") {
+      $("zoomResetBtn").click();
+    } else if (k === "+" || k === "=") {
+      const rect = stageEl.getBoundingClientRect();
+      const paneW = app.compareMode === "side" ? Math.max(1, (rect.width - 2) / 2) : Math.max(1, rect.width);
+      setZoom("manual", effectiveScale(paneW, Math.max(1, rect.height)) * 1.5);
+    } else if (k === "-") {
+      const rect = stageEl.getBoundingClientRect();
+      const paneW = app.compareMode === "side" ? Math.max(1, (rect.width - 2) / 2) : Math.max(1, rect.width);
+      setZoom("manual", effectiveScale(paneW, Math.max(1, rect.height)) / 1.5);
+    }
+  });
+
+  renderSummary();
+  renderDetailTable();
+  if (TRIALS.length) {
+    beginTrial(0);
+  }
+})();
 </script>
 </html>

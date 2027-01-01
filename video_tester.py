@@ -3,11 +3,11 @@
     python video_tester.py CLIPS [--out PAGE_FOLDER] [--title TEXT] [--open]
 
 Every folder in CLIPS is one scene. It holds either:
-  - Video files: `original.EXT` and `ENCODER@SETTING.EXT` (for example `alpha@4 Mbps.mp4`), or
+  - Direct video files: `original.EXT` and `ENCODER@SETTING.EXT` (e.g. `alpha@4 Mbps.mp4`), or
   - Exact PNG frame sequences: `original/000000.png`, `ENCODER@SETTING/000000.png`, and `timing.json`
     containing `{"fps_num": 30000, "fps_den": 1001}`.
 
-The setting may be left out. The generated folder works offline by opening `index.html` directly
+The setting may be omitted. The generated folder works offline by opening `index.html` directly
 in a browser, with no server, package installation, or external dependencies.
 """
 
@@ -18,15 +18,16 @@ import html
 import json
 import re
 import shutil
-import struct
 import sys
 import tempfile
 import webbrowser
 from pathlib import Path
+from typing import Any
+
+import media_info
 
 ORIGINAL = "original"
 VIDEO_EXTS = {".mp4", ".webm", ".m4v", ".mov", ".mkv", ".ogv"}
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 TEMPLATE = Path(__file__).with_name("page.html")
 PAGE_MARKER = "<!-- video_tester -->"
 MANAGED_MARKER = ".video_tester_managed"
@@ -37,7 +38,7 @@ def natural(text: str) -> list:
     return [(0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in re.split(r"(\d+)", text)]
 
 
-def script_text(value) -> str:
+def script_text(value: Any) -> str:
     """Serialize JSON safely for embedding inside an HTML <script> tag."""
     return (
         json.dumps(value, ensure_ascii=False)
@@ -61,19 +62,7 @@ def parse_label(raw_name: str, source: Path) -> tuple[str, str]:
     return encoder, setting
 
 
-def read_png_info(path: Path) -> tuple[int, int]:
-    """Read `(width, height)` from a PNG file header using only the standard library."""
-    with path.open("rb") as fh:
-        head = fh.read(24)
-    if len(head) < 24 or head[:8] != PNG_SIGNATURE or head[12:16] != b"IHDR":
-        raise ValueError(f"{path}: not a valid PNG image")
-    width, height = struct.unpack(">II", head[16:24])
-    if width <= 0 or height <= 0:
-        raise ValueError(f"{path}: invalid PNG dimensions {width}x{height}")
-    return width, height
-
-
-def read_timing(folder: Path) -> dict:
+def read_timing(folder: Path) -> dict[str, Any]:
     """Read and validate scene-level `timing.json` for exact frame sequences."""
     timing_path = folder / "timing.json"
     if not timing_path.is_file():
@@ -98,28 +87,35 @@ def read_timing(folder: Path) -> dict:
     return {"fps_num": fps_num, "fps_den": fps_den}
 
 
-def inspect_frame_dir(directory: Path) -> dict:
+def inspect_frame_dir(directory: Path) -> dict[str, Any]:
     """Inspect a PNG frame directory and validate consecutive integer indices and dimensions."""
-    entries = sorted(
-        (p for p in directory.iterdir() if p.is_file() and p.suffix.lower() == ".png"),
-        key=lambda p: natural(p.name),
-    )
+    entries: list[Path] = []
+    for entry in sorted(directory.iterdir(), key=lambda p: natural(p.name)):
+        if entry.is_symlink() and not entry.exists():
+            raise ValueError(f"{entry}: broken symbolic link")
+        if entry.is_file() and entry.suffix.lower() == ".png":
+            entries.append(entry)
     if not entries:
         raise ValueError(f"{directory}: frame directory contains no PNG files")
+
     indices: list[int] = []
     frames: list[Path] = []
     width = height = 0
+    bit_depth = color_type = 0
     for path in entries:
         if not path.stem.isdigit():
             raise ValueError(f"{path}: frame filenames must be integer indices such as 000000.png")
         idx = int(path.stem)
-        w, h = read_png_info(path)
+        png = media_info.read_png_info(path)
+        w, h = png["width"], png["height"]
         if width == 0:
             width, height = w, h
+            bit_depth, color_type = png["bit_depth"], png["color_type"]
         elif (w, h) != (width, height):
             raise ValueError(f"{path}: frame dimensions {w}x{h} do not match {width}x{height}")
         indices.append(idx)
         frames.append(path)
+
     paired = sorted(zip(indices, frames), key=lambda item: item[0])
     sorted_indices = [idx for idx, _ in paired]
     if len(set(sorted_indices)) != len(sorted_indices):
@@ -135,25 +131,51 @@ def inspect_frame_dir(directory: Path) -> dict:
         "indices": sorted_indices,
         "width": width,
         "height": height,
+        "bit_depth": bit_depth,
+        "color_type": color_type,
     }
 
 
-def find_scenes(clips: Path) -> list[dict]:
-    """Discover scenes under `clips`."""
+def _public_version_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """Return technical metadata kept hidden until reveal (no local paths or filenames)."""
+    return {
+        "container": meta.get("container"),
+        "codec": meta.get("codec"),
+        "width": meta.get("width"),
+        "height": meta.get("height"),
+        "display_aspect": meta.get("display_aspect"),
+        "duration": meta.get("duration"),
+        "fps_num": meta.get("fps_num"),
+        "fps_den": meta.get("fps_den"),
+        "vfr": bool(meta.get("vfr")),
+        "frame_count": meta.get("frame_count"),
+        "color": meta.get("color"),
+        "size_bytes": meta.get("size_bytes"),
+        "parse_error": meta.get("parse_error"),
+    }
+
+
+def find_scenes(clips: Path) -> list[dict[str, Any]]:
+    """Discover and validate scenes under `clips`."""
     if not clips.exists() or not clips.is_dir():
         raise ValueError(f"{clips}: clips folder does not exist or is not a directory")
-    scenes: list[dict] = []
+
+    scenes: list[dict[str, Any]] = []
     for folder in sorted((p for p in clips.iterdir() if p.is_dir()), key=lambda p: natural(p.name)):
         if folder.name.startswith("."):
             continue
-        video_files = sorted(
-            (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS),
-            key=lambda p: natural(p.name),
-        )
-        frame_dirs = sorted(
-            (p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")),
-            key=lambda p: natural(p.name),
-        )
+        video_files: list[Path] = []
+        frame_dirs: list[Path] = []
+        for child in sorted(folder.iterdir(), key=lambda p: natural(p.name)):
+            if child.name.startswith("."):
+                continue
+            if child.is_symlink() and not child.exists():
+                raise ValueError(f"{child}: broken symbolic link")
+            if child.is_dir():
+                frame_dirs.append(child)
+            elif child.is_file() and child.suffix.lower() in VIDEO_EXTS:
+                video_files.append(child)
+
         if not video_files and not frame_dirs:
             continue
         if video_files and frame_dirs:
@@ -165,7 +187,7 @@ def find_scenes(clips: Path) -> list[dict]:
             if len(originals) != 1:
                 raise ValueError(f"{folder}: expected one directory named {ORIGINAL}, found {len(originals)}")
             orig_info = inspect_frame_dir(originals[0])
-            settings: dict[str, dict[str, dict]] = {}
+            settings: dict[str, dict[str, dict[str, Any]]] = {}
             for sub in frame_dirs:
                 if sub.name == ORIGINAL:
                     continue
@@ -180,7 +202,17 @@ def find_scenes(clips: Path) -> list[dict]:
                         f"{orig_info['width']}x{orig_info['height']}"
                     )
                 if info["indices"] != orig_info["indices"]:
-                    raise ValueError(f"{sub}: frame indices do not match original")
+                    orig_set = set(orig_info["indices"])
+                    cand_set = set(info["indices"])
+                    missing = sorted(orig_set - cand_set)
+                    extra = sorted(cand_set - orig_set)
+                    detail = []
+                    if missing:
+                        detail.append(f"missing {missing[0]}")
+                    if extra:
+                        detail.append(f"unexpected {extra[0]}")
+                    hint = f" ({', '.join(detail)})" if detail else ""
+                    raise ValueError(f"{sub}: frame indices do not match original{hint}")
                 group[encoder] = {"path": sub, "info": info}
             if not settings:
                 raise ValueError(f"{folder}: no candidates to compare with {ORIGINAL}")
@@ -200,7 +232,9 @@ def find_scenes(clips: Path) -> list[dict]:
                 raise ValueError(f"{folder}: expected one file named {ORIGINAL}, found {len(originals)}")
             if originals[0].stat().st_size == 0:
                 raise ValueError(f"{originals[0]}: file is empty")
-            settings_v: dict[str, dict[str, Path]] = {}
+            orig_meta = media_info.inspect_video(originals[0])
+
+            settings_v: dict[str, dict[str, dict[str, Any]]] = {}
             for path in video_files:
                 if path.stem == ORIGINAL:
                     continue
@@ -210,7 +244,7 @@ def find_scenes(clips: Path) -> list[dict]:
                 group_v = settings_v.setdefault(setting, {})
                 if encoder in group_v:
                     raise ValueError(f"{path}: duplicate candidate for encoder {encoder!r} and setting {setting!r}")
-                group_v[encoder] = path
+                group_v[encoder] = {"path": path, "meta": media_info.inspect_video(path)}
             if not settings_v:
                 raise ValueError(f"{folder}: no candidates to compare with {ORIGINAL}")
             settings_v = dict(sorted(settings_v.items(), key=lambda item: natural(item[0])))
@@ -218,10 +252,11 @@ def find_scenes(clips: Path) -> list[dict]:
                 {
                     "name": folder.name,
                     "mode": "video",
-                    "original": originals[0],
+                    "original": {"path": originals[0], "meta": orig_meta},
                     "settings": settings_v,
                 }
             )
+
     if not scenes:
         raise ValueError(f"{clips}: no scene folders with comparable videos or frame sequences were found")
     return scenes
@@ -250,15 +285,17 @@ def build(clips: Path, out: Path, title: str) -> int:
     """Build an offline comparison folder and return the number of trials."""
     scenes = find_scenes(clips)
     check_output_safety(clips, out)
-    out.mkdir(parents=True, exist_ok=True)
 
-    stage_root = Path(tempfile.mkdtemp(prefix=".video_tester_stage_", dir=out))
+    out_existed = out.exists()
+    out.mkdir(parents=True, exist_ok=True)
+    stage_root: Path | None = None
     try:
+        stage_root = Path(tempfile.mkdtemp(prefix=".video_tester_stage_", dir=out))
         stage_assets = stage_root / "assets"
         stage_assets.mkdir(parents=True, exist_ok=True)
         (stage_assets / MANAGED_MARKER).write_text("managed by video_tester\n", encoding="utf-8")
 
-        trials: list[dict] = []
+        trials: list[dict[str, Any]] = []
         for scene_idx, scene in enumerate(scenes, 1):
             scene_tag = f"s{scene_idx:03d}"
             scene_asset_dir = stage_assets / scene_tag
@@ -285,7 +322,20 @@ def build(clips: Path, out: Path, title: str) -> int:
                         vdest.mkdir()
                         for idx, src in zip(entry["info"]["indices"], entry["info"]["frames"]):
                             shutil.copyfile(src, vdest / f"{idx:06d}.png")
-                        cand_entries.append({"encoder": encoder, "dir": f"assets/{scene_tag}/{vtag}"})
+                        cand_entries.append(
+                            {
+                                "encoder": encoder,
+                                "dir": f"assets/{scene_tag}/{vtag}",
+                                "meta": {
+                                    "container": "png-sequence",
+                                    "codec": "png",
+                                    "width": entry["info"]["width"],
+                                    "height": entry["info"]["height"],
+                                    "frame_count": len(entry["info"]["indices"]),
+                                    "bit_depth": entry["info"]["bit_depth"],
+                                },
+                            }
+                        )
                     trials.append(
                         {
                             "scene": scene["name"],
@@ -297,28 +347,62 @@ def build(clips: Path, out: Path, title: str) -> int:
                             "height": orig_info["height"],
                             "indices": orig_info["indices"],
                             "frames": frame_names,
-                            "original": {"dir": orig_rel},
+                            "warnings": [],
+                            "original": {
+                                "dir": orig_rel,
+                                "meta": {
+                                    "container": "png-sequence",
+                                    "codec": "png",
+                                    "width": orig_info["width"],
+                                    "height": orig_info["height"],
+                                    "frame_count": len(orig_info["indices"]),
+                                    "bit_depth": orig_info["bit_depth"],
+                                },
+                            },
                             "candidates": cand_entries,
                         }
                     )
             else:
-                orig_src: Path = scene["original"]
+                orig_src: Path = scene["original"]["path"]
+                orig_meta: dict[str, Any] = scene["original"]["meta"]
                 orig_name = f"v000{orig_src.suffix.lower()}"
                 shutil.copyfile(orig_src, scene_asset_dir / orig_name)
+
                 ver_counter = 1
                 for setting, candidates in scene["settings"].items():
                     cand_entries = []
-                    for encoder, src in candidates.items():
+                    cand_metas = []
+                    for encoder, entry in candidates.items():
+                        src = entry["path"]
+                        meta = entry["meta"]
                         vname = f"v{ver_counter:03d}{src.suffix.lower()}"
                         ver_counter += 1
                         shutil.copyfile(src, scene_asset_dir / vname)
-                        cand_entries.append({"encoder": encoder, "src": f"assets/{scene_tag}/{vname}"})
+                        cand_metas.append(meta)
+                        cand_entries.append(
+                            {
+                                "encoder": encoder,
+                                "src": f"assets/{scene_tag}/{vname}",
+                                "meta": _public_version_meta(meta),
+                            }
+                        )
+                    warnings = media_info.compare_video_metadata(orig_meta, cand_metas)
+                    # Use original nominal timing as reference hint when available
                     trials.append(
                         {
                             "scene": scene["name"],
                             "setting": setting,
                             "mode": "video",
-                            "original": {"src": f"assets/{scene_tag}/{orig_name}"},
+                            "fps_num": orig_meta.get("fps_num"),
+                            "fps_den": orig_meta.get("fps_den"),
+                            "width": orig_meta.get("width"),
+                            "height": orig_meta.get("height"),
+                            "duration": orig_meta.get("duration"),
+                            "warnings": warnings,
+                            "original": {
+                                "src": f"assets/{scene_tag}/{orig_name}",
+                                "meta": _public_version_meta(orig_meta),
+                            },
                             "candidates": cand_entries,
                         }
                     )
@@ -330,7 +414,7 @@ def build(clips: Path, out: Path, title: str) -> int:
         stage_index.write_text(page, encoding="utf-8", newline="\n")
 
         final_assets = out / "assets"
-        backup_assets = None
+        backup_assets: Path | None = None
         if final_assets.exists():
             backup_assets = out / f".video_tester_old_{stage_root.name}"
             final_assets.rename(backup_assets)
@@ -346,8 +430,14 @@ def build(clips: Path, out: Path, title: str) -> int:
         finally:
             if backup_assets and backup_assets.exists():
                 shutil.rmtree(backup_assets, ignore_errors=True)
+    except Exception:
+        if stage_root and stage_root.exists():
+            shutil.rmtree(stage_root, ignore_errors=True)
+        if not out_existed and out.exists():
+            shutil.rmtree(out, ignore_errors=True)
+        raise
     finally:
-        if stage_root.exists():
+        if stage_root and stage_root.exists():
             shutil.rmtree(stage_root, ignore_errors=True)
 
     return len(trials)
