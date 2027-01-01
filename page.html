@@ -1,0 +1,406 @@
+<!-- video_tester -->
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><!--TITLE--></title>
+<style>
+  :root {
+    --bg: #121316;
+    --panel: #1a1c21;
+    --surface: #23262d;
+    --line: #343844;
+    --text: #eceef2;
+    --muted: #9ea5b4;
+    --accent: #f08a3e;
+    --accent-text: #121316;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .75rem; margin-bottom: .75rem; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .stage-wrap {
+    position: relative;
+    background: #08090b;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    max-height: 68vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage-wrap img, .stage-wrap video {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+  .badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(12, 13, 16, .82);
+    border: 1px solid var(--line);
+    padding: .2rem .55rem;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: .85rem;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .85rem 1rem;
+    margin-top: .75rem;
+  }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .5rem 0; }
+  .row:first-child { margin-top: 0; }
+  .row:last-child { margin-bottom: 0; }
+  button {
+    font: inherit;
+    color: inherit;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: .45rem .85rem;
+    cursor: pointer;
+  }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+  .versions button { min-width: 5.5rem; }
+  .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88rem; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: .5rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
+</style>
+<main>
+  <header>
+    <h1><!--TITLE--></h1>
+    <span id="trialTitle" class="muted"></span>
+  </header>
+
+  <section class="stage-wrap" id="stage">
+    <div id="mediaSlot"></div>
+    <div class="badge" id="viewBadge">Original</div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <button id="playBtn" type="button">Play</button>
+      <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Playhead">
+      <span id="readout" class="mono">0.000 s</span>
+      <span id="status" class="muted" role="status"></span>
+    </div>
+    <div class="row versions" id="versions"></div>
+    <div class="row">
+      <strong id="question"></strong>
+      <div class="row" id="answers"></div>
+      <button id="nextBtn" type="button">Skip</button>
+    </div>
+    <div id="reveal" class="muted" role="status"></div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <strong>Results</strong>
+      <button id="copyBtn" type="button">Copy TSV</button>
+    </div>
+    <table>
+      <thead><tr id="sumHead"></tr></thead>
+      <tbody id="sumBody"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const DATA = /*DATA*/;
+const TRIALS = DATA.trials;
+const $ = id => document.getElementById(id);
+const letter = i => String.fromCharCode(65 + i);
+
+function shuffled(items) {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+const state = {
+  index: 0,
+  order: [],
+  activeView: 0,
+  playing: false,
+  frameIdx: 0,
+  rafId: null,
+  lastTick: 0,
+  frameAcc: 0,
+  cache: new Map(),
+  videos: [],
+  results: [],
+};
+
+function currentTrial() {
+  return TRIALS[state.index];
+}
+
+function versionLabel(idx) {
+  return idx === 0 ? "Original" : letter(idx - 1);
+}
+
+function stopPlayback() {
+  state.playing = false;
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+  }
+  state.videos.forEach(v => v.pause());
+  $("playBtn").textContent = "Play";
+}
+
+async function loadFrameImage(url) {
+  if (state.cache.has(url)) return state.cache.get(url);
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  state.cache.set(url, img);
+  return img;
+}
+
+async function renderFrame(frameIdx) {
+  const trial = currentTrial();
+  state.frameIdx = Math.max(0, Math.min(trial.frames.length - 1, frameIdx));
+  const versionObj = state.activeView === 0 ? trial.original : state.order[state.activeView - 1];
+  const url = `${versionObj.dir}/${trial.frames[state.frameIdx]}`;
+  const img = await loadFrameImage(url);
+  const slot = $("mediaSlot");
+  const shown = slot.firstElementChild;
+  if (shown && shown.tagName === "IMG") {
+    shown.src = img.src;
+  } else {
+    const el = document.createElement("img");
+    el.alt = versionLabel(state.activeView);
+    el.src = img.src;
+    slot.replaceChildren(el);
+  }
+  $("scrub").value = String(state.frameIdx);
+  const fps = trial.fps_num / trial.fps_den;
+  const seconds = state.frameIdx / fps;
+  $("readout").textContent = `${seconds.toFixed(3)} s · frame ${trial.indices[state.frameIdx]}`;
+}
+
+function frameLoop(now) {
+  if (!state.playing) return;
+  const trial = currentTrial();
+  const intervalMs = (1000 * trial.fps_den) / trial.fps_num;
+  if (!state.lastTick) state.lastTick = now;
+  state.frameAcc += now - state.lastTick;
+  state.lastTick = now;
+  if (state.frameAcc >= intervalMs) {
+    const steps = Math.floor(state.frameAcc / intervalMs);
+    state.frameAcc -= steps * intervalMs;
+    const next = (state.frameIdx + steps) % trial.frames.length;
+    renderFrame(next).catch(err => {
+      stopPlayback();
+      $("status").textContent = err.message;
+    });
+  }
+  state.rafId = requestAnimationFrame(frameLoop);
+}
+
+function updateVideoVisibility() {
+  state.videos.forEach((v, i) => {
+    v.style.display = i === state.activeView ? "block" : "none";
+  });
+}
+
+function selectView(idx) {
+  state.activeView = idx;
+  $("viewBadge").textContent = versionLabel(idx);
+  [...$("versions").children].forEach((btn, i) => btn.setAttribute("aria-pressed", String(i === idx)));
+  const trial = currentTrial();
+  if (trial.mode === "frames") {
+    renderFrame(state.frameIdx).catch(err => { $("status").textContent = err.message; });
+  } else {
+    updateVideoVisibility();
+  }
+}
+
+function togglePlay() {
+  const trial = currentTrial();
+  if (state.playing) {
+    stopPlayback();
+    return;
+  }
+  state.playing = true;
+  $("playBtn").textContent = "Pause";
+  if (trial.mode === "frames") {
+    state.lastTick = 0;
+    state.frameAcc = 0;
+    state.rafId = requestAnimationFrame(frameLoop);
+  } else {
+    const t = state.videos[0] ? state.videos[0].currentTime : 0;
+    state.videos.forEach(v => { v.currentTime = t; v.play().catch(() => {}); });
+  }
+}
+
+function renderSummary() {
+  const encoders = [...new Set(TRIALS.flatMap(t => t.candidates.map(c => c.encoder)))];
+  const cols = [...encoders, "No difference", "Skip"];
+  $("sumHead").replaceChildren(
+    Object.assign(document.createElement("th"), { textContent: "Scene / Setting" }),
+    ...cols.map(c => Object.assign(document.createElement("th"), { textContent: c }))
+  );
+  $("sumBody").replaceChildren(...state.results.map(r => {
+    const tr = document.createElement("tr");
+    const label = [r.scene, r.setting].filter(Boolean).join(" · ");
+    tr.append(Object.assign(document.createElement("td"), { textContent: label }));
+    cols.forEach(col => {
+      const hit = (col === "No difference" && r.choice === "tie")
+        || (col === "Skip" && r.choice === "skip")
+        || (r.choice === col);
+      tr.append(Object.assign(document.createElement("td"), { textContent: hit ? "1" : "" }));
+    });
+    return tr;
+  }));
+}
+
+function recordVote(choice) {
+  const trial = currentTrial();
+  state.results.push({
+    scene: trial.scene,
+    setting: trial.setting,
+    choice,
+    mapping: Object.fromEntries(state.order.map((c, i) => [letter(i), c.encoder])),
+  });
+  [...$("answers").children].forEach(b => { b.disabled = true; });
+  $("reveal").textContent = state.order.map((c, i) => `${letter(i)} = ${c.encoder}`).join(" · ");
+  $("nextBtn").textContent = state.index + 1 < TRIALS.length ? "Next" : "Done";
+  $("nextBtn").disabled = state.index + 1 >= TRIALS.length;
+  renderSummary();
+}
+
+async function beginTrial(idx) {
+  stopPlayback();
+  state.index = idx;
+  state.cache.clear();
+  state.videos = [];
+  const trial = currentTrial();
+  state.order = shuffled(trial.candidates);
+  state.activeView = 0;
+  state.frameIdx = 0;
+
+  $("trialTitle").textContent = `${idx + 1} of ${TRIALS.length}: ${[trial.scene, trial.setting].filter(Boolean).join(" · ")}`;
+  $("status").textContent = "";
+  $("reveal").textContent = "";
+  $("nextBtn").textContent = "Skip";
+  $("nextBtn").disabled = false;
+
+  const vbtns = [
+    Object.assign(document.createElement("button"), { type: "button", textContent: "Original" }),
+    ...state.order.map((_, i) => Object.assign(document.createElement("button"), { type: "button", textContent: letter(i) })),
+  ];
+  vbtns.forEach((b, i) => { b.onclick = () => selectView(i); });
+  $("versions").replaceChildren(...vbtns);
+
+  const single = state.order.length === 1;
+  $("question").textContent = single ? "Is a difference visible?" : "Which looks closest to the original?";
+  const abtns = [];
+  state.order.forEach((cand, i) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: single ? "Yes" : letter(i) });
+    b.onclick = () => { b.setAttribute("aria-pressed", "true"); recordVote(cand.encoder); };
+    abtns.push(b);
+  });
+  const tieBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "No visible difference" });
+  tieBtn.onclick = () => { tieBtn.setAttribute("aria-pressed", "true"); recordVote("tie"); };
+  abtns.push(tieBtn);
+  $("answers").replaceChildren(...abtns);
+
+  if (trial.mode === "frames") {
+    $("scrub").min = "0";
+    $("scrub").max = String(Math.max(0, trial.frames.length - 1));
+    $("scrub").step = "1";
+    $("scrub").value = "0";
+    selectView(0);
+  } else {
+    const sources = [trial.original.src, ...state.order.map(c => c.src)];
+    const videos = sources.map(src => {
+      const v = document.createElement("video");
+      v.src = src;
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      return v;
+    });
+    state.videos = videos;
+    $("mediaSlot").replaceChildren(...videos);
+    videos[0].addEventListener("loadedmetadata", () => {
+      $("scrub").min = "0";
+      $("scrub").max = String(videos[0].duration || 1);
+      $("scrub").step = "0.01";
+    });
+    videos[0].addEventListener("timeupdate", () => {
+      $("scrub").value = String(videos[0].currentTime);
+      $("readout").textContent = `${videos[0].currentTime.toFixed(3)} s`;
+    });
+    selectView(0);
+  }
+}
+
+$("playBtn").onclick = togglePlay;
+$("scrub").oninput = () => {
+  const trial = currentTrial();
+  if (trial.mode === "frames") {
+    renderFrame(Number($("scrub").value)).catch(() => {});
+  } else {
+    const t = Number($("scrub").value);
+    state.videos.forEach(v => { v.currentTime = t; });
+  }
+};
+$("nextBtn").onclick = () => {
+  if ($("nextBtn").textContent === "Skip") {
+    recordVote("skip");
+  }
+  if (state.index + 1 < TRIALS.length) {
+    beginTrial(state.index + 1);
+  }
+};
+$("copyBtn").onclick = async () => {
+  const lines = ["scene\tsetting\tchoice", ...state.results.map(r => `${r.scene}\t${r.setting}\t${r.choice}`)];
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    $("copyBtn").textContent = "Copied";
+  } catch {
+    $("copyBtn").textContent = "Copy failed";
+  }
+};
+
+addEventListener("keydown", event => {
+  if (event.target.matches("input, textarea") || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === " ") {
+    event.preventDefault();
+    togglePlay();
+  }
+  const n = Number(event.key) - 1;
+  if (Number.isInteger(n) && n >= 0 && n <= state.order.length) {
+    selectView(n);
+  }
+});
+
+renderSummary();
+beginTrial(0);
+</script>
+</html>
